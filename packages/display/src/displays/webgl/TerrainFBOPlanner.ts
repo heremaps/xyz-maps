@@ -460,7 +460,7 @@ export class TerrainFBOPlanner {
         const {positionAttr, indexDescriptor} = grid;
 
         const synthetic = new TerrainModelBuffer();
-        synthetic.setSharedIndex(indexDescriptor);
+        synthetic.setIndex(indexDescriptor);
         synthetic.cullFace(0);
         synthetic.isSynthetic = true;
         synthetic.addAttribute('a_position', positionAttr);

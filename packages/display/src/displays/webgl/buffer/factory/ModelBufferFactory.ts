@@ -105,7 +105,7 @@ export class ModelBufferFactory {
                         buffer.attributes[name] = attribute;
                     }
                 }
-                buffer.setSharedIndex(sharedGeometry.index);
+                buffer.setIndex(sharedGeometry.index);
             } else if (index) {
                 buffer.setIndex(index);
             } else {

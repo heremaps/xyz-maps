@@ -113,8 +113,10 @@ export type FlexAttribute = Omit<Attribute, 'data' | 'bytesPerElement' | 'ref'> 
     data: FlexArray;
 };
 
+type DrawData = ArrayData | IndexArray | IndexData;
+
 export type IndexData = {
-    // Defined only for explicitly shared, owner-held index descriptors.
+    // Optional reference count. Infinity prevents release by individual buffers.
     ref?: number;
     data: Uint16Array | Uint32Array
     type: number;
@@ -185,7 +187,7 @@ class GeometryBuffer {
     i32: boolean;
     // Construction-time clipping classification; isPointBuffer() controls legacy shader sizing.
     isPointGeometry: boolean;
-    protected _index?: IndexArray;
+    protected _index?: IndexArray | IndexData;
     private arrayCount?: number;
     private finalized: boolean;
     private sourceHeightBounds?: [number, number];
@@ -415,21 +417,21 @@ class GeometryBuffer {
     static computeNormals = computeNormals;
 
     constructor(flat: boolean);
-    constructor(index?: ArrayData | IndexArray, type?: string, i32?: boolean);
-    constructor(index?: ArrayData | IndexArray | boolean, type?: string, i32?: boolean) {
-        if (typeof index === 'boolean' || !index) {
+    constructor(data?: DrawData, type?: string, i32?: boolean);
+    constructor(dataOrFlat?: DrawData | boolean, type?: string, i32?: boolean) {
+        if (typeof dataOrFlat === 'boolean' || !dataOrFlat) {
             this.flexAttributes = null;
             this.first = 0;
             this.i32 = false;
             this.isPointGeometry = false;
             this.finalized = false;
-            if (typeof index === 'boolean') {
-                this.flat = index;
+            if (typeof dataOrFlat === 'boolean') {
+                this.flat = dataOrFlat;
                 this.idOffsets = [];
                 this._cullFace = FRONT;
             }
         } else {
-            this.addDrawCmd(index, i32);
+            this.addDrawCmd(dataOrFlat, i32);
             this.type = type;
         }
     }
@@ -456,18 +458,14 @@ class GeometryBuffer {
         this.arrayCount = count;
     }
 
-    setIndex(index: IndexArray): void {
+    setIndex(index: IndexArray | IndexData): void {
         this.assertConstructing();
         this._index = index;
     }
 
-    /** Attach renderer-owned indices without changing descriptor identity. */
-    setSharedIndex(index: IndexData): void {
-        this.setIndex(index.data);
-        this.sharedIndex = index;
+    private getIndexArray(index: IndexArray | IndexData): IndexArray {
+        return 'data' in index ? index.data : index;
     }
-
-    private sharedIndex?: IndexData;
 
     index(): IndexArray {
         const group = this.groups[0];
@@ -476,7 +474,7 @@ class GeometryBuffer {
             this.assertConstructing();
             this._index = [];
         }
-        return this._index;
+        return this.getIndexArray(this._index);
     }
 
     hasIndex(): boolean {
@@ -512,14 +510,10 @@ class GeometryBuffer {
 
     finalize(type: string, light?: string): this | null {
         if (this.finalized || !this.flexAttributes && this.groups.length) return this;
-        if (this.hasIndex() && !this._index.length) return null;
+        if (this._index && !this.getIndexArray(this._index).length) return null;
         this.arrayCount = this.count();
 
-        if (this.sharedIndex) {
-            this.groups[this.groups.length] = {index: this.sharedIndex};
-        } else {
-            this.addDrawCmd(this.hasIndex() ? this._index : {first: this.first, count: this.count()}, this.i32);
-        }
+        this.addDrawCmd(this.hasIndex() ? this._index : {first: this.first, count: this.count()}, this.i32);
         if (this.hasIndex()) this._index = (this.groups[0] as ElementsDrawCmd).index.data;
 
         for (const name in this.flexAttributes) {
@@ -706,14 +700,16 @@ class GeometryBuffer {
         return {arrays};
     }
 
-    addDrawCmd(cmd: ArrayData | IndexArray, i32?: boolean, mode?: number): ElementsDrawCmd | ArrayDrawCmd {
+    addDrawCmd(cmd: ArrayData | IndexArray | IndexData, i32?: boolean, mode?: number): ElementsDrawCmd | ArrayDrawCmd {
         if (cmd) {
             let group: ElementsDrawCmd | ArrayDrawCmd;
 
-            if ((<ArrayData>cmd).first != UNDEF) {
-                group = this.createArrayDrawCmd(<ArrayData>cmd);
+            if ('first' in cmd) {
+                group = this.createArrayDrawCmd(cmd);
+            } else if ('data' in cmd) {
+                group = {index: cmd};
             } else {
-                group = this.createElementsDrawCmd(<IndexArray>cmd, i32);
+                group = this.createElementsDrawCmd(cmd, i32);
             }
 
             if (mode) {
