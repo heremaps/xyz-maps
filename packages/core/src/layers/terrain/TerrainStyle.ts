@@ -17,7 +17,7 @@
  * License-Filename: LICENSE
  */
 import {AmbientLight, DirectionalLight, LayerStyle, Color} from '../../styles/LayerStyle';
-import {Material, ModelGeometry, ModelStyle} from '../../styles/ModelStyle';
+import {Material, ModelData, ModelGeometry, ModelStyle} from '../../styles/ModelStyle';
 import {RuntimeLayerStyle} from '../../styles/RuntimeLayerStyle';
 
 const DEFAULT_TERRAIN_LIGHT = [{
@@ -27,7 +27,7 @@ const DEFAULT_TERRAIN_LIGHT = [{
 }];
 
 
-const createTerrainModelBuilder = (material) => ({id, properties}, zoom: number, tileSize: number) => {
+const createTerrainModelBuilder = (material) => ({id, properties}, zoom: number, tileSize: number) : ModelData => {
     const textures = {};
     const textureOptions: { uvScale: number, diffuseMap?: any, uHeightMap?: any } = {uvScale: 1};
     if (properties.texture) {
@@ -39,6 +39,19 @@ const createTerrainModelBuilder = (material) => ({id, properties}, zoom: number,
             data: properties.heightMap
         };
     }
+    const geometries : ModelGeometry[] = [];
+    if (properties.vertices && properties.indices) {
+        geometries.push({
+            position: properties.vertices,
+            index: properties.indices,
+            // heightmap terrain derives normals from the heightmap in the shader, so `false`
+            // skips the unnecessary CPU-side calculation and upload of vertex normals.
+            normal: properties.normals || false,
+            size: properties.size
+            // uv: properties.uv
+        } as ModelGeometry);
+    }
+
     return {
         id: `Terrain-${id}-${Math.random() * 1e6 ^ 0}`,
         textures,
@@ -55,16 +68,8 @@ const createTerrainModelBuilder = (material) => ({id, properties}, zoom: number,
             geometryIndex: 0,
             material: 'terrain'
         }],
-        geometries: [{
-            position: properties.vertices,
-            index: properties.indices,
-            // heightmap terrain derives normals from the heightmap in the shader, so `false`
-            // skips the unnecessary CPU-side calculation and upload of vertex normals.
-            normal: properties.normals || false,
-            size: properties.size
-            // uv: properties.uv
-        } as ModelGeometry]
-    };
+        geometries
+    } as ModelData;
 };
 
 /**
@@ -245,9 +250,7 @@ export class TerrainTileLayerStyle extends RuntimeLayerStyle {
                             -0.5 * tileSize
                         ];
                     },
-                    model(feature, zoom) {
-                        return buildModel(feature, zoom, tileSize);
-                    }
+                    model: buildModel
                 }],
                 'TerrainModelHM': [<ModelStyle><unknown>{
                     ...terrainFeatureStyle,

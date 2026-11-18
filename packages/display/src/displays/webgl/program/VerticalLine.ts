@@ -18,7 +18,7 @@
  */
 
 import type {VerticalLineBuffer} from '../buffer/types/VerticalLineBuffer';
-import Program, {ProgramMacros} from './Program';
+import Program, {ShaderMacroDefines} from './Program';
 // @ts-ignore
 import vertexShader from '../glsl/vline_vertex.glsl';
 // @ts-ignore
@@ -31,7 +31,7 @@ class VerticalLineProgram extends Program<VerticalLineBuffer> {
         return Program.getBufferMacroMask(buffer);
     }
 
-    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ProgramMacros) {
+    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ShaderMacroDefines) {
         super(device, devicePixelRation, macros);
 
         this.vertexShaderSrc = vertexShader;

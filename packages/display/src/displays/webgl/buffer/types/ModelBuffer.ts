@@ -18,7 +18,7 @@
  */
 
 import {FlexAttribute, GeometryBuffer, ElementsDrawCmd, ArrayDrawCmd} from '../GeometryBuffer';
-import type {BufferUniforms, BufferAttributes, ConfigureBufferStyle} from '../GeometryBuffer';
+import type {BufferUniforms, BufferAttributes, ConfigureBufferStyle, IndexData} from '../GeometryBuffer';
 import type {ResolvedBufferStyle} from '../BufferStyle';
 import {FlexArray} from '../FlexArray';
 
@@ -76,17 +76,21 @@ const MODEL_BBOX_LINE_INDICES = [
 
 export const addModelWireframeDebugDraw = (
     geoBuffer: GeometryBuffer,
-    color: true | number[]
+    color: true | number[],
+    shared?: IndexData
 ): void => {
     const group = geoBuffer.groups[0];
-    const indices = 'index' in group
+    const indices = shared?.data || ('index' in group
         ? GeometryBuffer.generateWireframeIndices(group.index.data)
-        : GeometryBuffer.generateWireframeIndices(group.arrays.first, group.arrays.count);
+        : GeometryBuffer.generateWireframeIndices(group.arrays.first, group.arrays.count));
     const wireframe = geoBuffer.addDrawCmd(
         indices,
         indices instanceof Uint32Array,
         GeometryBuffer.MODE_GL_LINES
     );
+    if (shared) {
+        (wireframe as ElementsDrawCmd).index = shared;
+    }
     wireframe.uniforms = {
         diffuse: [0, 0, 0],
         emissive: color === true

@@ -49,6 +49,8 @@ import {DisplayTile} from '../BasicDisplay';
 import {CustomRenderData, RenderData} from './Display';
 import {GRID_PITCH_CLAMP, Z_INDEX_DEPTH_SLOTS} from './constants';
 import {HeightMapTileCache} from './HeightMapTileCache';
+import {TerrainGridGeometry} from './TerrainGridGeometry';
+import {supportsHardwareLinearNormalSampling} from './TerrainSampling';
 import {logGLRenderState} from './glTools';
 
 import {transformMat4} from 'gl-matrix/vec3';
@@ -133,6 +135,9 @@ export type ViewUniforms = {
 
 export interface ProgramContext {
     resolution: number[];
+    capabilities: {
+        linearFloatTextureFiltering?: boolean
+    };
     // Program specific features
     features: {
         terrainColor?: Color.RGBA | null,
@@ -240,7 +245,7 @@ export class GLRender implements BasicRender {
 
     private programConfig: ProgramConfigurationMap;
     // private resolution: number[] = [];
-    private mapContext: ProgramContext = {resolution: [], features: {}};
+    private mapContext: ProgramContext = {resolution: [], capabilities: {}, features: {}};
 
     private startTime: number;
     // Distance cam to center in pixel.
@@ -433,6 +438,8 @@ export class GLRender implements BasicRender {
         this.dpr = devicePixelRation;
 
         this.device = new GraphicsDevice(canvas, this.ctxAttr);
+        this.mapContext.capabilities.linearFloatTextureFiltering =
+            supportsHardwareLinearNormalSampling(this.device);
         const gl = this.device.gl;
 
         this.maxTextureSize = Math.min(4096, this.device.getMaxTexSize());
@@ -583,7 +590,7 @@ export class GLRender implements BasicRender {
         }
 
         const ProgramClass = this.programConfig[type].program;
-        program = new ProgramClass(device, dpr, Program.getMacrosFromMask(mask));
+        program = new ProgramClass(device, dpr, ProgramClass.getMacrosFromMask(mask));
         program.init({
             screenTarget: this.screenRenderTarget,
             buffers: this.buffers,
@@ -956,6 +963,14 @@ export class GLRender implements BasicRender {
         this.drawBuffer(renderTile, x + 4, y + 4);
     }
 
+    readonly terrainGrid = new TerrainGridGeometry();
+
+    private releaseIndex(index: IndexData): void {
+        if (index.ref !== undefined && --index.ref !== 0) return;
+        this.gl.deleteBuffer(this.buffers.get(index));
+        this.buffers.delete(index);
+    }
+
     private releaseAttributes(
         attributes: GeometryBuffer['attributes'],
         ignore?: GeometryBuffer['attributes']
@@ -1001,7 +1016,7 @@ export class GLRender implements BasicRender {
             }
             const index = (<ElementsDrawCmd>grp).index;
             if (index) {
-                gl.deleteBuffer(buffers.get(index));
+                this.releaseIndex(index);
             }
             if (grp.vao) {
                 this.device.vaoManager.deleteVAO(grp.vao);
@@ -1556,6 +1571,13 @@ export class GLRender implements BasicRender {
     }
 
     destroy(): void {
+        this.terrainGrid.destroy((entry) => {
+            for (const descriptor of [entry.positionAttr, ...entry.indices]) {
+                const buffer = this.buffers.get(descriptor);
+                if (buffer) this.gl.deleteBuffer(buffer);
+                this.buffers.delete(descriptor);
+            }
+        });
         this.rtManager.destroy();
         for (const type in this.programVariantsByType) {
             for (const program of this.programVariantsByType[type].values()) {

@@ -24,7 +24,7 @@ import {DataSourceAttribution} from '../DataSourceAttribution';
 
 /**
  * Default values for maxGeometricError (in meters) per zoom level.
- * These values define the maximum allowed geometric error when converting raster heightmaps to meshes.
+ * Used to simplify generated RTIN meshes.
  *
  * @hidden
  * @internal
@@ -93,7 +93,7 @@ export interface TerrainMesh {
  * different kinds of input data:
  *
  * 1. **Raster heightmaps**: Typically encoded grayscale images or DEM tiles.
- *    These are decoded and triangulated client-side into 3D meshes.
+ *    These are decoded client-side and rendered as RTIN meshes or on a shared fixed-cell grid.
  *
  * 2. **Pre-triangulated terrain meshes**: Binary or JSON tile formats (e.g., quantized meshes)
  *    where the geometry is already prepared and only needs to be rendered.
@@ -109,7 +109,8 @@ export interface TerrainTileLayerOptions extends TileLayerOptions {
      * 1. Raster-based heightmaps (e.g. Terrain-RGB or Terrarium tiles)
      * 2. Precomputed terrain meshes (e.g. via RTIN or quantized meshes)
      *
-     * Raster heightmaps are decoded into elevation values and triangulated into meshes at runtime.
+     * Raster heightmaps are decoded into elevation values and, by default, triangulated into RTIN meshes at runtime.
+     * Set `generateHeightmapMesh` to `false` to render them on the shared terrain grid instead.
      * Mesh-based sources can directly deliver ready-to-render geometry per tile.
      */
     elevation: {
@@ -287,7 +288,7 @@ export interface TerrainTileLayerOptions extends TileLayerOptions {
         // max?: number;
     };
     /**
-     * Controls the mesh simplification accuracy when converting raster heightmaps to terrain meshes.
+     * Mesh simplification accuracy in meters.
      *
      * Specifies the maximum allowed geometric error (in meters) between the original heightmap and the generated mesh.
      *
@@ -295,7 +296,9 @@ export interface TerrainTileLayerOptions extends TileLayerOptions {
      * - a single number (applied globally to all zoom levels), or
      * - a zoom-indexed map: { [zoom: number]: number }
      *
-     * This only applies when using raster elevation input.
+     * Raster heightmaps generate RTIN meshes by default; this threshold controls their simplification.
+     * Set `generateHeightmapMesh` to `false` to use the shared fixed-cell rendering grid instead.
+     * Picking and editor placement sample the detailed DEM and may differ from the rendered surface.
      *
      * @defaultValue {
      *     0: 5000,
@@ -322,6 +325,15 @@ export interface TerrainTileLayerOptions extends TileLayerOptions {
      * }
      */
     maxGeometricError?: number | StyleZoomRange<number>;
+    /**
+     * Generate a geometry-optimized RTIN mesh from raster heightmaps, with detail controlled by
+     * `maxGeometricError`, instead of using the renderer's shared grid.
+     *
+     * @defaultValue true
+     * @hidden
+     * @internal
+     */
+    generateHeightmapMesh?: boolean;
     /**
      * Whether to enable pointer interactions (e.g. hover/pick)
      * @defaultValue false

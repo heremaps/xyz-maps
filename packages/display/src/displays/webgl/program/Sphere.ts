@@ -20,14 +20,14 @@
 import BoxProgram from './Box';
 import type {SphereBuffer} from '../buffer/types/SphereBuffer';
 import {ViewUniforms} from '../GLRender';
-import {PROGRAM_MACRO, ProgramMacros} from './Program';
+import {ShaderMacroDefines} from './Program';
 import {GraphicsDevice} from '../device/GraphicsDevice';
 
 class SphereProgram extends BoxProgram<SphereBuffer> {
     name = 'Sphere';
 
-    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ProgramMacros) {
-        super(device, devicePixelRation, {SPHERE: PROGRAM_MACRO.SPHERE, ...macros});
+    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ShaderMacroDefines) {
+        super(device, devicePixelRation, {SPHERE: 1, ...macros});
     }
 
     override initViewUniforms(displayUniforms: ViewUniforms, isOffscreenPass = false) {

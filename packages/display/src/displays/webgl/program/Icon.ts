@@ -23,7 +23,7 @@ import vertexShader from '../glsl/icon_vertex.glsl';
 import fragmentShader from '../glsl/icon_fragment.glsl';
 
 import type {SymbolBuffer} from '../buffer/types/SymbolBuffer';
-import Program, {ProgramMacros} from './Program';
+import Program, {ShaderMacroDefines} from './Program';
 import {GLStates} from './GLStates';
 import {ViewUniforms} from '../GLRender';
 import {GraphicsDevice} from '../device/GraphicsDevice';
@@ -39,7 +39,7 @@ class IconProgram extends Program<SymbolBuffer> {
         depth: true
     });
 
-    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ProgramMacros) {
+    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ShaderMacroDefines) {
         super(device, devicePixelRation, macros);
 
         this.mode = device.gl.TRIANGLES;

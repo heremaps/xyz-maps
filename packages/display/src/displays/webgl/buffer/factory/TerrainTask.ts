@@ -25,6 +25,7 @@ import {TilePreviewInfo} from '../../../Preview';
 import {HeightMapTileCache, HeightMapTileData} from '../../HeightMapTileCache';
 import {Layer} from '../../../Layers';
 import {GraphicsDevice} from '../../device/GraphicsDevice';
+import {getTerrainHeightMapTextureOptions} from '../../TerrainSampling';
 
 type TerrainTaskInput = {
     buffers: GeometryBuffer[]
@@ -217,7 +218,7 @@ export class TerrainTask extends Task<TerrainTaskInput, TerrainTaskData, HeightM
             data: target,
             width: heightMapSize,
             height: heightMapSize
-        });
+        }, getTerrainHeightMapTextureOptions(this.device));
         // Use accumulated stats from all sources.
         // fall back to 0 if none are valid.
         const hasStats = Number.isFinite(data.min);

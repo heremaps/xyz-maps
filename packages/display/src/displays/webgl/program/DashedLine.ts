@@ -23,23 +23,32 @@ import vertexShader from '../glsl/line_vertex.glsl';
 import fragmentShader from '../glsl/line_fragment.glsl';
 
 import type {LineBuffer} from '../buffer/types/LineBuffer';
-import Program, {PROGRAM_MACRO} from './Program';
+import Program, {ShaderMacroDefines} from './Program';
 import {GLStates} from './GLStates';
 
 import {GraphicsDevice} from '../device/GraphicsDevice';
 
+const DASHED_LINE_MACRO = {
+    DASH_ARRAY: 1 << 0,
+    DASH_PATTERN: 1 << 1,
+    DASH_TEXTURE: 1 << 2
+} as const;
 
 class DashedLineProgram extends Program<LineBuffer> {
     static getBufferMacroMask(buffer: LineBuffer) {
         const {uniforms} = buffer;
-        let mask = PROGRAM_MACRO.DASH_ARRAY;
+        let localMask = DASHED_LINE_MACRO.DASH_ARRAY;
         if (uniforms.u_dashPattern) {
-            mask |= PROGRAM_MACRO.DASH_PATTERN;
+            localMask |= DASHED_LINE_MACRO.DASH_PATTERN;
         }
         if (uniforms.u_dashTexture) {
-            mask |= PROGRAM_MACRO.DASH_TEXTURE;
+            localMask |= DASHED_LINE_MACRO.DASH_TEXTURE;
         }
-        return mask;
+        return this.addLocalMacroMask(0, localMask);
+    }
+
+    static getMacrosFromMask(mask: number): ShaderMacroDefines {
+        return this.addLocalMacroDefines(mask, DASHED_LINE_MACRO, super.getMacrosFromMask(mask));
     }
 
     name = 'DashedLine';
@@ -50,7 +59,7 @@ class DashedLineProgram extends Program<LineBuffer> {
         depth: true
     });
 
-    constructor(device: GraphicsDevice, devicePixelRation: number, macros = {}) {
+    constructor(device: GraphicsDevice, devicePixelRation: number, macros: ShaderMacroDefines = {}) {
         super(device, devicePixelRation, macros);
 
         this.mode = device.gl.TRIANGLES;

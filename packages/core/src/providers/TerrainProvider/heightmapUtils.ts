@@ -204,6 +204,17 @@ const isPowerOfTwoPlusOne = (n: number): boolean => {
     return (v & (v - 1)) === 0;
 };
 
+export function clampHeightmap(heights: Float32Array, min: number, max: number): void {
+    for (let i = 0; i < heights.length; i++) {
+        const height = heights[i];
+        if (height < min) {
+            heights[i] = min;
+        } else if (height > max) {
+            heights[i] = max;
+        }
+    }
+}
+
 /**
  * Decodes RGBA image data into a heightmap and builds an ElevationQuadTree
  * for per-child-tile elevation statistics.
@@ -220,6 +231,8 @@ const isPowerOfTwoPlusOne = (n: number): boolean => {
  * @param fillStrategy - Border fill strategy when grid needs padding ('extrapolate' | 'backfill').
  * @param decodeScale  - Multiplier applied after decoding each height value.
  * @param decodeOffset - Offset added after decoding and scaling each height value.
+ * @param heightRange  - Optional inclusive [min, max] bounds applied after border filling,
+ *                      before computing elevation statistics. Omit to keep heights unclamped.
  *
  * @returns An object containing:
  *  - `data`          – The decoded heightmap as Float32Array (gridSize x gridSize).
@@ -232,7 +245,8 @@ export function decodeHeights(
     encoding: string,
     fillStrategy: string = 'extrapolate',
     decodeScale: number = 1,
-    decodeOffset: number = 1
+    decodeOffset: number = 1,
+    heightRange?: readonly [number, number]
 ): { data: Float32Array, min: number, max: number, elevationTree: Float32Array } {
     const {width, height, data} = imgData;
     const gridSize = width + Number(!isPowerOfTwoPlusOne(width));
@@ -255,13 +269,18 @@ export function decodeHeights(
         }
     }
 
-    const tree = new ElevationQuadTree(terrain, width, height);
-
     const heights = gridSize === width
         ? terrain
         : fillStrategy === 'extrapolate'
             ? extrapolateTileEdges(terrain, Math.sqrt(terrain.length))
             : backfillHeightmapBorders(terrain);
+
+    if (heightRange) {
+        clampHeightmap(heights, heightRange[0], heightRange[1]);
+    }
+    const tree = heightRange
+        ? new ElevationQuadTree(heights, gridSize, gridSize)
+        : new ElevationQuadTree(terrain, width, height);
 
     return {data: heights, min: tree.min, max: tree.max, elevationTree: tree.serialize()};
 }

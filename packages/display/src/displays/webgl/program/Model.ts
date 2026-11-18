@@ -23,11 +23,25 @@ import vertexShader from '../glsl/model_vertex.glsl';
 import fragmentShader from '../glsl/model_fragment.glsl';
 
 import type {ModelBuffer} from '../buffer/types/ModelBuffer';
-import Program, {PROGRAM_MACRO, ProgramMacros} from './Program';
+import Program, {getMacroBitCount, ShaderMacroDefines} from './Program';
 import {GLStates} from './GLStates';
 
 import {Texture} from '../Texture';
 import {GraphicsDevice} from '../device/GraphicsDevice';
+
+export const MODEL_MACRO = {
+    DIFFUSE: 1 << 0,
+    SPECULAR: 1 << 1,
+    NORMAL_MAP: 1 << 2,
+    SHININESS_MAP: 1 << 3,
+    MODEL_ALPHA_MASK: 1 << 4,
+    MODEL_ALPHA_BLEND: 1 << 5,
+    OPACITY_MAP: 1 << 6,
+    FRAGMENT_TILE_CLIP: 1 << 7
+} as const;
+
+// Terrain macros extend this local range in the same shader-program family.
+export const MODEL_MACRO_BITS = getMacroBitCount(MODEL_MACRO);
 
 
 class ModelProgram<Buffer extends ModelBuffer = ModelBuffer> extends Program<Buffer> {
@@ -44,31 +58,35 @@ class ModelProgram<Buffer extends ModelBuffer = ModelBuffer> extends Program<Buf
 
     static getBufferMacroMask(buffer: ModelBuffer) {
         const {uniforms} = buffer;
-        let mask = super.getBufferMacroMask(buffer);
+        let localMask = 0;
         if (buffer.fragmentTileClip) {
-            mask |= PROGRAM_MACRO.FRAGMENT_TILE_CLIP;
+            localMask |= MODEL_MACRO.FRAGMENT_TILE_CLIP;
         }
         if ((uniforms.illumination as number ?? 2) > 0) {
-            mask |= PROGRAM_MACRO.DIFFUSE;
+            localMask |= MODEL_MACRO.DIFFUSE;
         }
         if ((uniforms.normalMap as Texture).width > 1) {
-            mask |= PROGRAM_MACRO.NORMAL_MAP;
+            localMask |= MODEL_MACRO.NORMAL_MAP;
         }
         if (this.usesBufferSpecular(buffer)) {
-            mask |= PROGRAM_MACRO.SPECULAR;
+            localMask |= MODEL_MACRO.SPECULAR;
             if (uniforms.shininessMap instanceof Texture) {
-                mask |= PROGRAM_MACRO.SHININESS_MAP;
+                localMask |= MODEL_MACRO.SHININESS_MAP;
             }
         }
         if (buffer.alphaMode === 'mask') {
-            mask |= PROGRAM_MACRO.MODEL_ALPHA_MASK;
+            localMask |= MODEL_MACRO.MODEL_ALPHA_MASK;
         } else if (buffer.alphaMode === 'blend') {
-            mask |= PROGRAM_MACRO.MODEL_ALPHA_BLEND;
+            localMask |= MODEL_MACRO.MODEL_ALPHA_BLEND;
         }
         if (uniforms.opacityMap) {
-            mask |= PROGRAM_MACRO.OPACITY_MAP;
+            localMask |= MODEL_MACRO.OPACITY_MAP;
         }
-        return mask;
+        return this.addLocalMacroMask(super.getBufferMacroMask(buffer), localMask);
+    }
+
+    static getMacrosFromMask(mask: number): ShaderMacroDefines {
+        return this.addLocalMacroDefines(mask, MODEL_MACRO, super.getMacrosFromMask(mask));
     }
 
     glStates = new GLStates({
@@ -77,7 +95,7 @@ class ModelProgram<Buffer extends ModelBuffer = ModelBuffer> extends Program<Buf
         depth: true
     });
 
-    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ProgramMacros) {
+    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ShaderMacroDefines) {
         super(device, devicePixelRation, macros);
 
         this.vertexShaderSrc = vertexShader;

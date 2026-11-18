@@ -73,6 +73,7 @@ export class TerrainTileLayer extends TileLayer {
                     responseType,
                     heightScale: elevationOptions.scale ?? 1,
                     heightOffset: elevationOptions.offset ?? 0,
+                    generateHeightmapMesh: options.generateHeightmapMesh,
                     min: elevationOptions.min ?? 1,
                     max: elevationOptions.max ?? 20
                 },

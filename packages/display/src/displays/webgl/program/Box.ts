@@ -23,11 +23,14 @@ import vertexShader from '../glsl/box_vertex.glsl';
 import fragmentShader from '../glsl/box_fragment.glsl';
 
 import type {BoxBuffer} from '../buffer/types/BoxBuffer';
-import Program, {PROGRAM_MACRO, ProgramMacros} from './Program';
+import Program, {ShaderMacroDefines} from './Program';
 import {GLStates} from './GLStates';
 
 import {GraphicsDevice} from '../device/GraphicsDevice';
 
+const BOX_MACRO = {
+    SPECULAR: 1 << 0
+} as const;
 
 class BoxProgram<Buffer extends BoxBuffer = BoxBuffer> extends Program<Buffer> {
     name = 'Box';
@@ -39,14 +42,16 @@ class BoxProgram<Buffer extends BoxBuffer = BoxBuffer> extends Program<Buffer> {
     });
 
     static getBufferMacroMask(buffer: BoxBuffer) {
-        let mask = super.getBufferMacroMask(buffer);
-        if (buffer.uniforms.specular) {
-            mask |= PROGRAM_MACRO.SPECULAR;
-        }
-        return mask;
+        const sharedMask = super.getBufferMacroMask(buffer);
+        const localMask = buffer.uniforms.specular ? BOX_MACRO.SPECULAR : 0;
+        return this.addLocalMacroMask(sharedMask, localMask);
     }
 
-    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ProgramMacros) {
+    static getMacrosFromMask(mask: number): ShaderMacroDefines {
+        return this.addLocalMacroDefines(mask, BOX_MACRO, super.getMacrosFromMask(mask));
+    }
+
+    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ShaderMacroDefines) {
         super(device, devicePixelRation, macros);
         this.mode = device.gl.TRIANGLES;
         this.vertexShaderSrc = vertexShader;

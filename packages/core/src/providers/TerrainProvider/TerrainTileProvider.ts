@@ -29,7 +29,7 @@ import {tileXYToQuadKey} from '../../tile/TileUtils';
 import {TileLoadDelegator} from '../RemoteTileProvider/TileLoadDelegator';
 import {getOppositeNeighbor, Neighbor, stitchMeshBorders} from './terrainUtils';
 import {stitchHeightmapBorders} from './heightmapUtils';
-import {TerrainTileFeature} from '../../features/TerrainFeature';
+import {TerrainTileFeature, TerrainTileMesh} from '../../features/TerrainFeature';
 import {StyleZoomRange} from '../../styles/LayerStyle';
 
 import {DataSourceAttribution} from '../../layers/DataSourceAttribution';
@@ -202,12 +202,13 @@ export class TerrainTileProvider extends RemoteTileProvider {
                                 stitchHeightmapBorders(neighborHeightMap, heightMap, oppositeSide, padding + 1, 0, padding);
                             }
                         }
-                    } else {
+                    } else if (properties.vertices && properties.indices &&
+                        neighborProperties.vertices && neighborProperties.indices) {
                         updatedNeighborTiles.push(neighborTile);
                         if (side === Neighbor.RIGHT || side === Neighbor.BOTTOM) {
-                            stitchMeshBorders(side, properties, neighborProperties);
+                            stitchMeshBorders(side, properties as TerrainTileMesh, neighborProperties as TerrainTileMesh);
                         } else {
-                            stitchMeshBorders(oppositeSide, neighborProperties, properties);
+                            stitchMeshBorders(oppositeSide, neighborProperties as TerrainTileMesh, properties as TerrainTileMesh);
                         }
                     }
                 }

@@ -18,7 +18,9 @@
  */
 import {vec3} from '@here/xyz-maps-common';
 import type {ModelAlphaMode, ModelMaterialOverride} from '@here/xyz-maps-core';
-import {ModelBuffer} from '../types/ModelBuffer';
+import {ModelBuffer, addModelWireframeDebugDraw} from '../types/ModelBuffer';
+import type {ModelBufferStyle} from '../types/ModelBuffer';
+import type {TextureManager} from '../../TextureManager';
 import {GeometryBufferBucket} from '../GeometryBufferBucket';
 import {ModelResourceCache} from './ModelResourceCache';
 
@@ -65,6 +67,7 @@ export class ModelBufferFactory {
                 first,
                 count
             } = model.parts[i];
+            const {sharedGeometry} = model.parts[i];
             const buffer = new ModelBufferClass(undefined, undefined, modelMatrix, positionOffset);
             buffer.fragmentTileClip = fragmentTileClip;
 
@@ -93,7 +96,17 @@ export class ModelBufferFactory {
             if (emissive) {
                 bufferUniforms.emissive = vec3.add([], bufferUniforms.emissive, emissive);
             }
-            if (index) {
+            if (sharedGeometry) {
+                for (const name in sharedGeometry.attributes) {
+                    const attribute = sharedGeometry.attributes[name];
+                    if ('data' in attribute) {
+                        buffer.addAttribute(name, attribute);
+                    } else {
+                        buffer.attributes[name] = attribute;
+                    }
+                }
+                buffer.setSharedIndex(sharedGeometry.index);
+            } else if (index) {
                 buffer.setIndex(index);
             } else {
                 buffer.setArray(first || 0, count);
@@ -106,6 +119,24 @@ export class ModelBufferFactory {
             bucket.set(i, buffer);
         }
         return bucket;
+    }
+
+    configureStyle(
+        buffer: ModelBuffer, style: ModelBufferStyle, meterToPixel: number, hasAlphaColor: boolean,
+        textureManager?: TextureManager, context?: Set<number[]>
+    ): void {
+        if (style.showWireframe) {
+            const model = this.resources.getModel(buffer.id);
+            const sharedGeometry = model && model.parts.find(
+                (part) => part.sharedGeometry?.attributes.a_position === buffer.attributes.a_position
+            )?.sharedGeometry;
+            if (sharedGeometry?.wireframeIndex) {
+                addModelWireframeDebugDraw(buffer, style.showWireframe, sharedGeometry.wireframeIndex);
+                // The shared draw is already installed -> leave generic model generation disabled.
+                style = {...style, showWireframe: false};
+            }
+        }
+        buffer.configureStyle(style, meterToPixel, hasAlphaColor, textureManager, context);
     }
 
     addPosition(

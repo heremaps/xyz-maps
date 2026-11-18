@@ -50,7 +50,9 @@ import {addSphere} from '../geometry/addSphere';
 import {SphereBuffer} from '../types/SphereBuffer';
 import {ModelStyle, ModelData, OBJModelSource, Color} from '@here/xyz-maps-core';
 import {ModelBufferFactory} from './ModelBufferFactory';
-import {ModelResourceCache} from './ModelResourceCache';
+import {ModelPreparationOptions, ModelResourceCache} from './ModelResourceCache';
+import {TerrainModelPreparation} from './TerrainModelPreparation';
+import {TerrainGridGeometry} from '../../TerrainGridGeometry';
 import {ModelBuffer} from '../types/ModelBuffer';
 import {TerrainModelBuffer} from '../types/TerrainModelBuffer';
 import {ImageInfo} from '../../Atlas';
@@ -118,8 +120,9 @@ export class FeatureBufferBuilder {
     private batchesByZIndex: BatchesByZIndex;
     private tileSize: number;
     private lineFactory: LineFactory;
-    private modelBufferFactory: ModelBufferFactory;
+    readonly modelBufferFactory: ModelBufferFactory;
     private modelResources: ModelResourceCache;
+    private terrainModelPreparation: TerrainModelPreparation;
     collisions: CollisionHandler;
     pendingCollisions: CollisionGroup[] = [];
     zoom: number;
@@ -128,13 +131,14 @@ export class FeatureBufferBuilder {
     private zLayer: number;
     private layerStyleDefaultAltitude: number | boolean | 'terrain';
 
-    constructor(private device: GraphicsDevice, collisionHandler, devicePixelRatio: number) {
+    constructor(private device: GraphicsDevice, collisionHandler, devicePixelRatio: number, private terrainGrid: TerrainGridGeometry) {
         this.atlasManager = new TextureAtlasManager(device);
         this.textureManager = new TextureManager(device);
         this.dpr = devicePixelRatio;
         this.collisions = collisionHandler;
         this.lineFactory = new LineFactory(device);
         this.modelResources = new ModelResourceCache(device);
+        this.terrainModelPreparation = new TerrainModelPreparation(device, terrainGrid);
         this.modelBufferFactory = new ModelBufferFactory(this.modelResources);
     }
 
@@ -248,8 +252,20 @@ export class FeatureBufferBuilder {
                         this.waitAndRefresh(this.modelResources.loadInline(source));
                         return;
                     }
-                } else {
-                    model = this.modelResources.initModel(modelId, source as ModelData);
+                } else if (model === UNDEF) {
+                    const properties = feature.properties;
+                    const heightmapOnly = batch.type === 'Terrain' && properties.heightMap &&
+                        !properties.vertices &&
+                        !(source as ModelData).geometries?.length;
+
+                    let modelData = source as ModelData;
+                    let options: ModelPreparationOptions;
+                    if (batch.type === 'Terrain') {
+                        const prepared = this.terrainModelPreparation.prepare(modelData, !!heightmapOnly);
+                        modelData = prepared.data;
+                        options = prepared.options;
+                    }
+                    model = this.modelResources.initModel(modelId, modelData, options);
                 }
 
                 if (model === false) {
@@ -278,17 +294,16 @@ export class FeatureBufferBuilder {
                         alphaCutoff: (style as ModelStyle).alphaCutoff,
                         materialOverrides: (style as ModelStyle).materialOverrides
                     };
-                    if (batch.type === 'Terrain') {
-                        batch.buffer = this.modelBufferFactory.createModelBuffer(
-                            modelId, resolvedStyle.specular, resolvedStyle.shininess, resolvedStyle.emissive,
-                            faceCulling, TerrainModelBuffer, alphaOptions, fragmentTileClip
-                        );
-                    } else {
-                        batch.buffer = this.modelBufferFactory.createModelBuffer(
-                            modelId, resolvedStyle.specular, resolvedStyle.shininess, resolvedStyle.emissive,
-                            faceCulling, ModelBuffer, alphaOptions, fragmentTileClip
-                        );
-                    }
+
+                    const ModelBufferClass = batch.type === 'Terrain'
+                        ? TerrainModelBuffer
+                        : ModelBuffer;
+
+                    batch.buffer = this.modelBufferFactory.createModelBuffer(
+                        modelId, resolvedStyle.specular, resolvedStyle.shininess, resolvedStyle.emissive,
+                        faceCulling, ModelBufferClass, alphaOptions, fragmentTileClip
+                    );
+
                     bucket = batch.buffer;
                     const properties = feature.properties as TerrainTileFeature['properties'];
 

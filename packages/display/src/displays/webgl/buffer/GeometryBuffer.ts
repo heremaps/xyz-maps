@@ -114,6 +114,8 @@ export type FlexAttribute = Omit<Attribute, 'data' | 'bytesPerElement' | 'ref'> 
 };
 
 export type IndexData = {
+    // Defined only for explicitly shared, owner-held index descriptors.
+    ref?: number;
     data: Uint16Array | Uint32Array
     type: number;
     length: number;
@@ -459,6 +461,14 @@ class GeometryBuffer {
         this._index = index;
     }
 
+    /** Attach renderer-owned indices without changing descriptor identity. */
+    setSharedIndex(index: IndexData): void {
+        this.setIndex(index.data);
+        this.sharedIndex = index;
+    }
+
+    private sharedIndex?: IndexData;
+
     index(): IndexArray {
         const group = this.groups[0];
         if (group && 'index' in group) return group.index.data;
@@ -504,8 +514,14 @@ class GeometryBuffer {
         if (this.finalized || !this.flexAttributes && this.groups.length) return this;
         if (this.hasIndex() && !this._index.length) return null;
         this.arrayCount = this.count();
-        this.addDrawCmd(this.hasIndex() ? this._index : {first: this.first, count: this.count()}, this.i32);
+
+        if (this.sharedIndex) {
+            this.groups[this.groups.length] = {index: this.sharedIndex};
+        } else {
+            this.addDrawCmd(this.hasIndex() ? this._index : {first: this.first, count: this.count()}, this.i32);
+        }
         if (this.hasIndex()) this._index = (this.groups[0] as ElementsDrawCmd).index.data;
+
         for (const name in this.flexAttributes) {
             const attr = this.flexAttributes[name];
             if ('value' in attr) {

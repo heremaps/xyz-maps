@@ -29,6 +29,7 @@ import {tileUtils} from '@here/xyz-maps-core';
 import {Pool} from '@here/xyz-maps-common';
 import {Texture} from './Texture';
 import {GraphicsDevice} from './device/GraphicsDevice';
+import {TerrainGridGeometry} from './TerrainGridGeometry';
 
 export interface TerrainFBOPlanResult {
     fboSizes: { [qk: string]: number };
@@ -37,10 +38,13 @@ export interface TerrainFBOPlanResult {
 }
 
 type SyntheticCacheEntry = {
+    sourceBuffer: GeometryBuffer;
     sourceQK: string;
     sourceHeightMap?: GeometryBuffer['heightMap'];
     buffer: GeometryBuffer;
     syntheticHeightMap?: HeightMapTileData;
+    sourceUniformNames: Set<string>;
+    lastUsedFrame: number;
 };
 
 /**
@@ -65,25 +69,9 @@ export class TerrainFBOPlanner {
      * Stale entries are recycled into the pool at the end of each frame.
      */
     private syntheticCache: Map<string, SyntheticCacheEntry> = new Map();
+    private planningFrameId = 0;
     // pool of recycled GeometryBuffer wrappers for synthetic terrain tiles.
     private syntheticPool: Pool<GeometryBuffer>;
-    // grid vertex density for synthetic terrain meshes.
-    private syntheticGridResolution: number = 64;
-    // CPU-side grid geometry cache (position + index typed arrays), keyed by resolution:skirt.
-    private syntheticTerrainGridCache: {
-        [key: string]: { position: Uint16Array, size: number, index: Uint16Array | Uint32Array }
-    } = {};
-    /**
-     * immutable grid geometry shared by ALL synthetic terrain tiles. Since every synthetic
-     * tile uses the identical mesh (same gridResolution + skirt).
-     */
-    private syntheticTerrainGeom: {
-        [key: string]: {
-            positionAttr: Attribute,
-            indexDescriptor: ElementsDrawCmd['index'],
-            wireFrameIndices: Uint16Array | Uint32Array
-        }
-    } = {};
 
     // Maximum quantized vertex coordinate of the synthetic grid (see createTerrainGrid).
     // This matches the quantization the terrain shader and computeEdgeIndices() assume.
@@ -101,7 +89,8 @@ export class TerrainFBOPlanner {
         terrainCache: HeightMapTileCache,
         maxTextureSize: number,
         device: GraphicsDevice,
-        releaseSyntheticBuffer: (buffer: GeometryBuffer, heightMap?: HeightMapTileData) => void
+        releaseSyntheticBuffer: (buffer: GeometryBuffer, heightMap?: HeightMapTileData) => void,
+        private terrainGrid: TerrainGridGeometry
     ) {
         this.terrainCache = terrainCache;
         this.maxTextureSize = maxTextureSize;
@@ -148,13 +137,14 @@ export class TerrainFBOPlanner {
         renderTilePool: RenderTilePool,
         zoom: number
     ): TerrainFBOPlanResult {
+        const frameId = ++this.planningFrameId;
         const fboContentZoom = this.getFBOContentZoom(zoom);
         const terrainTileSize = terrainDisplayLayer.tileSize;
         const baseFBOSize = terrainTileSize * 2;
         const maxFBOSize = this.maxTextureSize;
         const fboSizes: { [qk: string]: number } = {};
         const terrainSources = new Map<string, RenderTile>();
-        const requiredTerrainTargets = new Map<string, { seed: DisplayTile, terrainQK: string }>();
+        const requiredTerrainTargets = new Map<string, { seed: DisplayTile, sourceQK: string }>();
 
         // step 1: collect terrain source tiles (no splitting — we need displayZoomPerArea first)
         for (const tb of tileBuffers) {
@@ -217,7 +207,7 @@ export class TerrainFBOPlanner {
 
             requiredTerrainTargets.set(terrainQK, {
                 seed: rtTile,
-                terrainQK
+                sourceQK: demQK
             });
             registerTargetAncestors(terrainQK);
         }
@@ -232,7 +222,7 @@ export class TerrainFBOPlanner {
             ) continue;
             requiredTerrainTargets.set(meshQK, {
                 seed: sourceRT.data.tile,
-                terrainQK: meshQK
+                sourceQK: meshQK
             });
             registerTargetAncestors(meshQK);
         }
@@ -251,11 +241,14 @@ export class TerrainFBOPlanner {
             // using the parent would broadcast one preview to all descendant FBOs.
             const coverageQK = previewQK?.length > dataQK.length ? previewQK : dataQK;
             const dataTileSize = rt.layer?.tileSize || terrainTileSize;
+            // a 256px data tile at zoom Z+1 covers the same area as a 512px terrain tile at zoom Z.
+            const tileSizeDelta = Math.max(0, Math.round(Math.log2(terrainTileSize / dataTileSize)));
+            const effectiveDataLevel = dataQK.length - tileSizeDelta;
             rt.renderTarget = RenderTileTarget.OffscreenTerrain;
 
             let first = true;
             const applyTarget = (terrainQK: string) => {
-                this.trackFBOSize(fboSizes, dataQK, terrainQK, dataTileSize, terrainTileSize, baseFBOSize, maxFBOSize);
+                this.trackFBOSize(fboSizes, effectiveDataLevel, terrainQK, baseFBOSize, maxFBOSize);
 
                 // rolling content hash (DJB2-XOR): combine buffer uid into per-FBO hash.
                 // New data -> new buffer -> new uid -> hash mismatch -> FBO re-rendered.
@@ -301,23 +294,19 @@ export class TerrainFBOPlanner {
 
         // track source meshes replaced by finer synthetic children.
         const supersededParentTiles = new Set<RenderTile>();
-        // track synthetic cache entries used this frame.
-        const activeTargetQKs = new Set<string>();
 
-        for (const [targetQK, {seed}] of requiredTerrainTargets) {
+        for (const [targetQK, {seed, sourceQK}] of requiredTerrainTargets) {
             const exactTerrain = terrainSources.get(targetQK);
             if (exactTerrain) continue;
 
-            // find the finest available source ancestor for this target.
-            const sourceQK = findDEMSource(targetQK);
-            if (!sourceQK) continue;
             const sourceTerrain = terrainSources.get(sourceQK);
 
             // replace this source with finer synthetic meshes.
             supersededParentTiles.add(sourceTerrain);
 
-            const syntheticBuffer = this.getSyntheticTerrainBuffer(targetQK, sourceQK, sourceTerrain.buffer);
-            activeTargetQKs.add(targetQK);
+            const syntheticBuffer = this.getSyntheticTerrainBuffer(
+                targetQK, sourceQK, sourceTerrain.buffer, frameId
+            );
 
             const syntheticTile = renderTilePool.getNext().init(
                 syntheticBuffer,
@@ -343,14 +332,7 @@ export class TerrainFBOPlanner {
             tileBuffers.length = write;
         }
 
-        // recycle synthetic cache entries not used this frame.
-        for (const [qk, entry] of this.syntheticCache) {
-            if (!activeTargetQKs.has(qk)) {
-                this.releaseSyntheticBuffer(entry.buffer, entry.syntheticHeightMap);
-                this.syntheticPool.release(entry.buffer);
-                this.syntheticCache.delete(qk);
-            }
-        }
+        this.recycleStaleSyntheticBuffers(frameId);
 
         // include content zoom so zoom-dependent content invalidates cached FBOs.
         for (const qk in fboContentHashes) {
@@ -366,9 +348,20 @@ export class TerrainFBOPlanner {
         };
     }
 
+    private recycleStaleSyntheticBuffers(frameId: number): void {
+        for (const [qk, entry] of this.syntheticCache) {
+            if (entry.lastUsedFrame === frameId) continue;
+            this.releaseSyntheticBuffer(entry.buffer, entry.syntheticHeightMap);
+            this.clearSourceReferences(entry.buffer);
+            this.syntheticPool.release(entry.buffer);
+            this.syntheticCache.delete(qk);
+        }
+    }
+
     reset(): void {
         for (const entry of this.syntheticCache.values()) {
             this.releaseSyntheticBuffer(entry.buffer, entry.syntheticHeightMap);
+            this.clearSourceReferences(entry.buffer);
         }
         this.syntheticCache.clear();
         this.syntheticPool.clear();
@@ -377,8 +370,18 @@ export class TerrainFBOPlanner {
 
     destroy(): void {
         this.reset();
-        this.syntheticTerrainGridCache = {};
-        this.syntheticTerrainGeom = {};
+        this._emptyWireframeTexture.destroy();
+    }
+
+    private clearSourceReferences(buffer: GeometryBuffer): void {
+        delete buffer.attributes.a_modelMatrix;
+        delete buffer.attributes.a_offset;
+        buffer.uniforms = {};
+        const compiled = buffer.getUniformData();
+        for (const name in compiled) delete compiled[name];
+        buffer.idOffsets = undefined;
+        buffer.macroMask = undefined;
+        buffer.clearUniformCache();
     }
 
     private getFBOContentZoom(zoom: number): number {
@@ -395,17 +398,11 @@ export class TerrainFBOPlanner {
      */
     private trackFBOSize(
         fboSizes: { [qk: string]: number },
-        dataQK: string,
+        effectiveDataLevel: number,
         meshQK: string,
-        dataTileSize: number,
-        terrainTileSize: number,
         baseFBOSize: number,
         maxFBOSize: number
     ): void {
-        // account for tile size differences: a 256px data tile at zoom Z+1
-        // covers the same area as a 512px terrain tile at zoom Z.
-        const tileSizeDelta = Math.max(0, Math.round(Math.log2(terrainTileSize / dataTileSize)));
-        const effectiveDataLevel = dataQK.length - tileSizeDelta;
         const delta = effectiveDataLevel - meshQK.length;
 
         if (delta > 0) {
@@ -414,136 +411,6 @@ export class TerrainFBOPlanner {
                 fboSizes[meshQK] = required;
             }
         }
-    }
-
-    /**
-     * Generate a regular grid mesh for synthetic terrain tiles.
-     * Produces a Uint16 position array (normalized 0..32767) and triangle indices.
-     * Optionally includes a skirt ring around the border to hide seams between tiles.
-     *
-     * @internal
-     * @hidden
-     */
-    private createTerrainGrid(
-        gridResolution: number = 64,
-        skirt: boolean = false
-    ): { position: Uint16Array, size: number, index: Uint16Array | Uint32Array } {
-        const edgeCount = gridResolution + 1;
-        const vertexCount = edgeCount * edgeCount;
-        const borderCount = skirt ? edgeCount * 4 - 4 : 0;
-        const totalVertexCount = vertexCount + borderCount;
-        const size = 2;
-        const position = new Uint16Array(totalVertexCount * size);
-        const indexCount = gridResolution * gridResolution * 6 + borderCount * 6;
-        const useUint32Indices = totalVertexCount > 65536;
-        const index = useUint32Indices ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
-        const maxCoord = 32767;
-
-        for (let y = 0; y < edgeCount; y++) {
-            const ny = y / gridResolution;
-            for (let x = 0; x < edgeCount; x++) {
-                const nx = x / gridResolution;
-                const v = y * edgeCount + x;
-                const p = v * size;
-                position[p] = Math.round(nx * maxCoord);
-                position[p + 1] = Math.round(ny * maxCoord);
-            }
-        }
-
-        let i = 0;
-        for (let y = 0; y < gridResolution; y++) {
-            for (let x = 0; x < gridResolution; x++) {
-                const i00 = y * edgeCount + x;
-                const i10 = i00 + 1;
-                const i01 = i00 + edgeCount;
-                const i11 = i01 + 1;
-
-                if ((x + y) & 1) {
-                    index[i++] = i00;
-                    index[i++] = i01;
-                    index[i++] = i10;
-                    index[i++] = i10;
-                    index[i++] = i01;
-                    index[i++] = i11;
-                } else {
-                    index[i++] = i00;
-                    index[i++] = i11;
-                    index[i++] = i10;
-                    index[i++] = i00;
-                    index[i++] = i01;
-                    index[i++] = i11;
-                }
-            }
-        }
-
-        if (skirt) {
-            const borderLoop: number[] = [];
-            const skirtVertexStart = vertexCount;
-            const skirtMask = 0x8000;
-
-            // top: left -> right
-            for (let x = 0; x <= gridResolution; x++) {
-                borderLoop.push(x);
-            }
-            // right: top+1 -> bottom
-            for (let y = 1; y <= gridResolution; y++) {
-                borderLoop.push(y * edgeCount + gridResolution);
-            }
-            // bottom: right-1 -> left
-            for (let x = gridResolution - 1; x >= 0; x--) {
-                borderLoop.push(gridResolution * edgeCount + x);
-            }
-            // left: bottom-1 -> top+1
-            for (let y = gridResolution - 1; y > 0; y--) {
-                borderLoop.push(y * edgeCount);
-            }
-
-            const mainToSkirt = new Map<number, number>();
-            for (let b = 0; b < borderLoop.length; b++) {
-                const mainIndex = borderLoop[b];
-                const skirtIndex = skirtVertexStart + b;
-                mainToSkirt.set(mainIndex, skirtIndex);
-
-                const mainOffset = mainIndex * size;
-                const skirtOffset = skirtIndex * size;
-                position[skirtOffset] = position[mainOffset] | skirtMask;
-                position[skirtOffset + 1] = position[mainOffset + 1];
-            }
-
-            for (let b = 0; b < borderLoop.length; b++) {
-                const mainA = borderLoop[b];
-                const mainB = borderLoop[(b + 1) % borderLoop.length];
-                const skirtA = mainToSkirt.get(mainA);
-                const skirtB = mainToSkirt.get(mainB);
-
-                index[i++] = mainB;
-                index[i++] = skirtB;
-                index[i++] = mainA;
-                index[i++] = mainA;
-                index[i++] = skirtB;
-                index[i++] = skirtA;
-            }
-        }
-
-        return {position, size, index};
-    }
-
-    private getSharedTerrainGeom(gridResolution: number, useSkirt: boolean) {
-        const gridKey = `${gridResolution}:${useSkirt ? 'skirt' : 'plain'}`;
-        let geom = this.syntheticTerrainGeom[gridKey];
-        if (!geom) {
-            const {position, size, index} = this.syntheticTerrainGridCache[gridKey]
-                ||= this.createTerrainGrid(gridResolution, useSkirt);
-            // shared descriptors let all synthetic wrappers reuse one GPU upload.
-            const tmp = new GeometryBuffer(index, 'Terrain');
-            tmp.addAttribute('a_position', {data: position, size, stride: 0});
-            geom = this.syntheticTerrainGeom[gridKey] = {
-                positionAttr: tmp.attributes.a_position as Attribute,
-                indexDescriptor: (tmp.groups[0] as ElementsDrawCmd).index,
-                wireFrameIndices: GeometryBuffer.generateWireframeIndices(index)
-            };
-        }
-        return geom;
     }
 
     /**
@@ -589,11 +456,11 @@ export class TerrainFBOPlanner {
 
     private createSyntheticBuffer(): GeometryBuffer {
         const useSkirt = true;
-        const gridResolution = this.syntheticGridResolution;
-        const {positionAttr, indexDescriptor, wireFrameIndices} = this.getSharedTerrainGeom(gridResolution, useSkirt);
+        const grid = this.terrainGrid.get(TerrainGridGeometry.DEFAULT_RESOLUTION, useSkirt);
+        const {positionAttr, indexDescriptor} = grid;
 
         const synthetic = new TerrainModelBuffer();
-        synthetic.setIndex(indexDescriptor.data);
+        synthetic.setSharedIndex(indexDescriptor);
         synthetic.cullFace(0);
         synthetic.isSynthetic = true;
         synthetic.addAttribute('a_position', positionAttr);
@@ -607,7 +474,11 @@ export class TerrainFBOPlanner {
         };
 
         if (this._dbgWireFrame) {
-            synthetic.addDrawCmd(wireFrameIndices, false, GeometryBuffer.MODE_GL_LINES).uniforms = {
+            const wireframe = synthetic.addDrawCmd(
+                grid.wireframeDescriptor.data, false, GeometryBuffer.MODE_GL_LINES
+            ) as ElementsDrawCmd;
+            wireframe.index = grid.wireframeDescriptor;
+            wireframe.uniforms = {
                 diffuse: [0, 0, 0],
                 u_overlayMap: this._emptyWireframeTexture
             };
@@ -615,80 +486,85 @@ export class TerrainFBOPlanner {
         return synthetic;
     }
 
-    /**
-     * Configures a synthetic buffer for a source/target tile pair.
-     *
-     * @internal
-     * @hidden
-     */
-    private configureSyntheticBuffer(
-        synthetic: GeometryBuffer,
-        targetQK: string,
-        sourceQK: string,
-        sourceBuffer: GeometryBuffer
-    ): void {
-        // synthetic.type = sourceBuffer.type || 'Terrain';
+    private configureSyntheticBuffer(entry: SyntheticCacheEntry, sourceBuffer: GeometryBuffer): void {
+        const synthetic = entry.buffer;
         synthetic.pass = sourceBuffer.pass;
         synthetic.flat = sourceBuffer.flat;
         synthetic.depth = sourceBuffer.depth;
         synthetic.blend = sourceBuffer.blend;
         synthetic.clip = sourceBuffer.clip;
         synthetic.light = sourceBuffer.light;
-        synthetic.cullFace(sourceBuffer.cullFace());
         synthetic.idOffsets = sourceBuffer.idOffsets;
         synthetic.pointerEvents = sourceBuffer.pointerEvents;
-
+        synthetic.alphaMode = sourceBuffer.alphaMode;
+        synthetic.alphaCutoff = sourceBuffer.alphaCutoff;
+        synthetic.fragmentTileClip = sourceBuffer.fragmentTileClip;
+        synthetic.terrainOcclusion = sourceBuffer.terrainOcclusion;
+        synthetic.scissorBox = sourceBuffer.scissorBox;
+        synthetic.pixelPerfect = sourceBuffer.pixelPerfect;
+        synthetic.anchoredPixelSize = sourceBuffer.anchoredPixelSize;
+        synthetic.cullFace(sourceBuffer.cullFace());
 
         synthetic.macroMask = undefined;
-        // reset uniforms and copy from source.
         synthetic.clearUniformCache();
+        // Only source-owned names may be removed; renderer/planner-derived uniforms are independent.
+        for (const name of entry.sourceUniformNames) {
+            if (!(name in sourceBuffer.uniforms)) {
+                entry.sourceUniformNames.delete(name);
+                delete synthetic.uniforms[name];
+                delete synthetic.getUniformData()[name];
+            }
+        }
         for (const name in sourceBuffer.uniforms) {
-            synthetic.addUniform(name, sourceBuffer.uniforms[name] as any);
+            synthetic.uniforms[name] = sourceBuffer.uniforms[name];
+            entry.sourceUniformNames.add(name);
         }
 
         // Per-tile source attribute references. Sharing the source model matrix is only valid
         // because the synthetic grid uses the same vertex quantization as the source mesh.
         const sourceAttributes = sourceBuffer.attributes;
+        if (synthetic.attributes.a_modelMatrix !== sourceAttributes.a_modelMatrix ||
+            synthetic.attributes.a_offset !== sourceAttributes.a_offset) {
+            synthetic.macroMask = undefined;
+            this.verifySourceQuantization(sourceBuffer);
+        }
         synthetic.attributes.a_modelMatrix = sourceAttributes.a_modelMatrix;
         synthetic.attributes.a_offset = sourceAttributes.a_offset;
-        this.verifySourceQuantization(sourceBuffer);
-        // synthetic.attributes.a_color = sourceAttributes.a_color || {value: [1, 1, 1, 1]};
-        // synthetic.attributes.a_tangent = sourceAttributes.a_tangent || {value: [1, 0, 0]};
-
-        // map the synthetic tile's UVs into the parent DEM texture.
-        const heightMapRef = synthetic.heightMapRef as HeightMapReference;
-        tileUtils.getQuadkeyOffset(sourceQK, targetQK, heightMapRef.transform);
-        heightMapRef.terrainTileKey = HeightMapTileCache.quadkeyToKey(sourceQK);
-        // Preserve the target geometry space for ancestor fallback transforms.
-        heightMapRef.geometryTileKey = HeightMapTileCache.quadkeyToKey(targetQK);
-        synthetic.terrainCache = this.terrainCache;
     }
 
     private getSyntheticTerrainBuffer(
         targetQK: string,
         sourceQK: string,
-        sourceBuffer: GeometryBuffer
+        sourceBuffer: GeometryBuffer,
+        frameId = this.planningFrameId
     ): GeometryBuffer {
         const sourceHeightMap = sourceBuffer.getHeightMap() || sourceBuffer.heightMap;
-        // reuse the cached buffer when its source and heightmap are unchanged.
         const cached = this.syntheticCache.get(targetQK);
-        if (cached && cached.sourceQK === sourceQK && cached.sourceHeightMap === sourceHeightMap) {
-            return cached.buffer;
-        }
-        // release the old VAO before reconfiguring a changed source.
-        if (cached) {
+        if (cached && (cached.sourceQK !== sourceQK || cached.sourceHeightMap !== sourceHeightMap ||
+            cached.sourceBuffer !== sourceBuffer ||
+            cached.buffer.attributes.a_modelMatrix !== sourceBuffer.attributes.a_modelMatrix ||
+            cached.buffer.attributes.a_offset !== sourceBuffer.attributes.a_offset)) {
             this.releaseSyntheticBuffer(cached.buffer, cached.syntheticHeightMap);
+            cached.buffer.macroMask = undefined;
         }
         const synthetic = cached?.buffer || this.syntheticPool.acquire();
-        // apply source properties and the heightmap reference.
-        this.configureSyntheticBuffer(synthetic, targetQK, sourceQK, sourceBuffer);
-
-        this.syntheticCache.set(targetQK, {
-            sourceQK,
-            sourceHeightMap,
-            buffer: synthetic,
-            syntheticHeightMap: null
-        });
+        if (!cached || cached.sourceQK !== sourceQK) {
+            const heightMapRef = synthetic.heightMapRef as HeightMapReference;
+            tileUtils.getQuadkeyOffset(sourceQK, targetQK, heightMapRef.transform);
+            heightMapRef.terrainTileKey = HeightMapTileCache.quadkeyToKey(sourceQK);
+            heightMapRef.geometryTileKey = HeightMapTileCache.quadkeyToKey(targetQK);
+            synthetic.terrainCache = this.terrainCache;
+        }
+        const entry = cached || {
+            sourceBuffer, sourceQK, sourceHeightMap, buffer: synthetic,
+            syntheticHeightMap: null, sourceUniformNames: new Set<string>(), lastUsedFrame: frameId
+        };
+        this.configureSyntheticBuffer(entry, sourceBuffer);
+        entry.sourceBuffer = sourceBuffer;
+        entry.sourceQK = sourceQK;
+        entry.sourceHeightMap = sourceHeightMap;
+        entry.lastUsedFrame = frameId;
+        if (!cached) this.syntheticCache.set(targetQK, entry);
         return synthetic;
     }
 }

@@ -155,37 +155,39 @@ export type ColorMask = {
     a: boolean
 };
 
-// Every program macro occupies a unique bit because variant masks are OR-combined.
-export const PROGRAM_MACRO = {
-    TERRAIN_OCCLUSION: 1 << 0,
-    DIFFUSE: 1 << 1,
-    SPECULAR: 1 << 2,
-    NORMAL_MAP: 1 << 3,
-    DASH_ARRAY: 1 << 4,
-    DASH_PATTERN: 1 << 5,
-    DASH_TEXTURE: 1 << 6,
-    USE_HEIGHTMAP: 1 << 7,
-    TERRAIN_MODEL_HM: 1 << 8,
-    OVERLAY_MAP: 1 << 9,
-    TERRAIN_LIGHTING_FRAGMENT: 1 << 10,
-    DBG_GRID: 1 << 11,
-    SPHERE: 1 << 12,
-    MODEL_ALPHA_MASK: 1 << 13,
-    MODEL_ALPHA_BLEND: 1 << 14,
-    OPACITY_MAP: 1 << 15,
-    SHININESS_MAP: 1 << 16,
-    FRAGMENT_TILE_CLIP: 1 << 17
+export const SHARED_MACRO = {
+    USE_HEIGHTMAP: 1 << 0,
+    TERRAIN_OCCLUSION: 1 << 1
 } as const;
 
-export type ProgramMacroName = keyof typeof PROGRAM_MACRO;
+export function getMacroBitCount(registry: Readonly<Record<string, number>>): number {
+    let bitCount = 0;
+    for (const name in registry) {
+        bitCount = Math.max(bitCount, 32 - Math.clz32(registry[name]));
+    }
+    return bitCount;
+}
 
-export type ProgramMacros = {
-    -readonly [Name in ProgramMacroName]?: typeof PROGRAM_MACRO[Name]
-};
+// Shared macro flags occupy the low bits of every per-program variant mask.
+export const SHARED_MACRO_BITS = getMacroBitCount(SHARED_MACRO);
 
-type ShaderMacros = {
+export type ShaderMacroDefines = {
     [name: string]: number | string
 };
+
+function getMacroDefinesFromMask(
+    mask: number,
+    registry: Readonly<Record<string, number>>,
+    macros: ShaderMacroDefines = {}
+): ShaderMacroDefines {
+    for (const name in registry) {
+        const value = registry[name];
+        if (mask & value) {
+            macros[name] = value;
+        }
+    }
+    return macros;
+}
 
 export type ProgramInitOptions = {
     screenTarget: ScreenRenderTarget;
@@ -195,10 +197,11 @@ export type ProgramInitOptions = {
 };
 
 export type ProgramConstructor<Buffer extends GeometryBuffer = GeometryBuffer> = {
-    new(device: GraphicsDevice, devicePixelRatio: number, macros?: ProgramMacros): Program<Buffer>;
+    new(device: GraphicsDevice, devicePixelRatio: number, macros?: ShaderMacroDefines): Program<Buffer>;
     getBufferMacroMask(buffer: Buffer): number;
     getRenderMacroMask: typeof Program.getRenderMacroMask;
     resolveMacroMask: typeof Program.resolveMacroMask;
+    getMacrosFromMask: typeof Program.getMacrosFromMask;
 };
 
 /**
@@ -226,16 +229,16 @@ class Program<Buffer extends GeometryBuffer = GeometryBuffer> {
         let mask = 0;
 
         if (buffer.heightMapRef) {
-            mask |= PROGRAM_MACRO.USE_HEIGHTMAP;
+            mask |= SHARED_MACRO.USE_HEIGHTMAP;
         }
         if (buffer.terrainOcclusion === TerrainOcclusionMode.TERRAIN) {
-            mask |= PROGRAM_MACRO.TERRAIN_OCCLUSION;
+            mask |= SHARED_MACRO.TERRAIN_OCCLUSION;
         }
         return mask;
     }
 
     static getRenderMacroMask(_context?: ProgramContext, supportsTerrainOcclusion = true): number {
-        return supportsTerrainOcclusion ? PROGRAM_MACRO.TERRAIN_OCCLUSION : 0;
+        return supportsTerrainOcclusion ? SHARED_MACRO.TERRAIN_OCCLUSION : 0;
     }
 
     static resolveMacroMask(bufferMask: number, renderStateMask: number): number {
@@ -243,30 +246,33 @@ class Program<Buffer extends GeometryBuffer = GeometryBuffer> {
 
         // TERRAIN_OCCLUSION is enabled only when both the buffer requires it and the
         // current renderer supports it.
-        if (!(bufferMask & PROGRAM_MACRO.TERRAIN_OCCLUSION) ||
-            !(renderStateMask & PROGRAM_MACRO.TERRAIN_OCCLUSION)) {
-            mask &= ~PROGRAM_MACRO.TERRAIN_OCCLUSION;
+        if (!(bufferMask & SHARED_MACRO.TERRAIN_OCCLUSION) ||
+            !(renderStateMask & SHARED_MACRO.TERRAIN_OCCLUSION)) {
+            mask &= ~SHARED_MACRO.TERRAIN_OCCLUSION;
         }
 
         return mask;
     }
 
-    static getMacrosFromMask(mask: number): ProgramMacros {
-        let macros: ProgramMacros;
+    static getMacrosFromMask(mask: number): ShaderMacroDefines {
+        return getMacroDefinesFromMask(mask, SHARED_MACRO);
+    }
 
-        if (mask) {
-            for (const name in PROGRAM_MACRO) {
-                const macro = name as ProgramMacroName;
-                const value = PROGRAM_MACRO[macro];
+    protected static shiftLocalMacroMask(mask: number, localBitOffset = 0): number {
+        return mask << (SHARED_MACRO_BITS + localBitOffset);
+    }
 
-                if (mask & value) {
-                    macros ||= {};
-                    macros[macro] = value;
-                }
-            }
-        }
+    protected static addLocalMacroMask(mask: number, localMask: number, localBitOffset = 0): number {
+        return mask | this.shiftLocalMacroMask(localMask, localBitOffset);
+    }
 
-        return macros;
+    protected static addLocalMacroDefines(
+        mask: number,
+        registry: Readonly<Record<string, number>>,
+        macros: ShaderMacroDefines,
+        localBitOffset = 0
+    ): ShaderMacroDefines {
+        return getMacroDefinesFromMask(mask >>> (SHARED_MACRO_BITS + localBitOffset), registry, macros);
     }
 
     prog: WebGLProgram;
@@ -281,7 +287,6 @@ class Program<Buffer extends GeometryBuffer = GeometryBuffer> {
     attributeDivisors: number[] = [];
     uniforms: UniformLocations = {};
 
-    private usage: GLenum;
     private buffers: BufferCache;
 
     protected glStates: GLStates;
@@ -296,7 +301,7 @@ class Program<Buffer extends GeometryBuffer = GeometryBuffer> {
 
     private terrainPreviewMaxTiles = 8;
 
-    private macros: ShaderMacros = {
+    private macros: ShaderMacroDefines = {
         'M_PI': 3.1415927410125732
     };
 
@@ -309,12 +314,11 @@ class Program<Buffer extends GeometryBuffer = GeometryBuffer> {
         // vertexShader: string,
         // fragmentShader: string,
         devicePixelRation: number,
-        macros?: ProgramMacros,
+        macros?: ShaderMacroDefines,
         mode?: number
     ) {
         const gl = device.gl;
         this.dpr = devicePixelRation;
-        this.usage = gl.STATIC_DRAW;
 
         if (macros) {
             this.macros = {...this.macros, ...macros};
@@ -510,7 +514,7 @@ class Program<Buffer extends GeometryBuffer = GeometryBuffer> {
         return () => console.warn('setting uniform not supported', uInfo, location);
     }
 
-    private buildSource(vertexShader: string, fragmentShader: string, macros?: ShaderMacros): string[] {
+    private buildSource(vertexShader: string, fragmentShader: string, macros?: ShaderMacroDefines): string[] {
         const prog = this;
 
         macros = {...prog.macros, DEVICE_PIXEL_RATIO: prog.dpr.toFixed(1), ...macros};
@@ -573,7 +577,7 @@ class Program<Buffer extends GeometryBuffer = GeometryBuffer> {
         ]; // .map(positionGLSLVersion);
     }
 
-    protected compile(vertexShader: string, fragmentShader: string, macros?: ShaderMacros) {
+    protected compile(vertexShader: string, fragmentShader: string, macros?: ShaderMacroDefines) {
         const {gl} = this;
 
         const [vertexSrc, fragSrc] = this.buildSource(vertexShader, fragmentShader, macros || {});

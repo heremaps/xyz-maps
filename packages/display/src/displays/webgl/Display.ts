@@ -184,13 +184,19 @@ class WebGlDisplay extends BasicDisplay {
 
         display.rayCaster = new Raycaster(render.screenMat, render.invScreenMat);
 
-        this.featureBufferBuilder = new FeatureBufferBuilder(render.device, display.collision, display.dpr);
+        this.featureBufferBuilder = new FeatureBufferBuilder(
+            render.device,
+            display.collision,
+            display.dpr,
+            render.terrainGrid
+        );
 
         this.terrainFBOPlanner = new TerrainFBOPlanner(
             display.terrainCache,
             render.maxTextureSize,
             this.render.device,
-            (buf, hm) => render.releaseSyntheticTerrainBuffer(buf, hm)
+            (buf, hm) => render.releaseSyntheticTerrainBuffer(buf, hm),
+            render.terrainGrid
         );
     }
 
@@ -1019,9 +1025,11 @@ class WebGlDisplay extends BasicDisplay {
 
     destroy() {
         this.terrainFBOPlanner.destroy();
-        super.destroy();
-        this.render.destroy();
+        this.buckets.forEach((tile: GLTile) => {
+            for (let i = 0; i < tile.data.length; i++) tile.clear(i);
+        });
         this.featureBufferBuilder.destroy();
+        super.destroy();
     }
 
     getTerrainHeightAtWorldXY(x: number, y: number, exaggerated: boolean = true): number {

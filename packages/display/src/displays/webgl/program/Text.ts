@@ -23,7 +23,7 @@ import vertexShader from '../glsl/text_vertex.glsl';
 import fragmentShader from '../glsl/text_fragment.glsl';
 
 import type {TextBuffer} from '../buffer/types/TextBuffer';
-import Program, {ProgramMacros} from './Program';
+import Program, {ShaderMacroDefines} from './Program';
 import {GLStates} from './GLStates';
 
 import {ViewUniforms} from '../GLRender';
@@ -38,7 +38,7 @@ class TextProgram extends Program<TextBuffer> {
         depth: true
     });
 
-    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ProgramMacros) {
+    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ShaderMacroDefines) {
         super(device, devicePixelRation, macros);
 
         this.mode = device.gl.TRIANGLES;

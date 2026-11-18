@@ -22,7 +22,7 @@ import {HTTPLoaderOptions} from '../../loaders/HTTPLoader';
 import {StyleZoomRange} from '../../styles/LayerStyle';
 
 import {DataSourceAttribution} from '../../layers/DataSourceAttribution';
-import {createTerrainTile} from './TerrainWorker';
+import {createHeightmapTerrainFeature} from './TerrainWorker';
 
 
 export interface TerrainImageryLoaderOptions extends HTTPLoaderOptions {
@@ -38,26 +38,18 @@ export interface TerrainTileLoaderOptions extends HTTPLoaderOptions {
     min?: number;
     max?: number;
     heightMapPadding?: number;
+    /**
+     * Generate a geometry-optimized RTIN mesh from raster heightmaps, with detail controlled by
+     * `maxGeometricError`, instead of using the renderer's shared grid.
+     *
+     * @defaultValue true
+     * @hidden
+     * @internal
+     */
+    generateHeightmapMesh?: boolean;
 }
 
-// Fixed vertex quantization of the terrain pipeline (TerrainStyle model matrix,
-// computeEdgeIndices, shader). Placeholder tiles must use the same range.
-const QUANTIZED_RANGE = 32767;
-
 const FLAT_TERRAIN_DATA = {
-    indices: new Uint16Array([0, 3, 1, 1, 3, 2]),
-    vertices: new Uint16Array([
-        0, 0, 0,
-        QUANTIZED_RANGE, 0, 0,
-        QUANTIZED_RANGE, QUANTIZED_RANGE, 0,
-        0, QUANTIZED_RANGE, 0
-    ]),
-    normals: new Int8Array([0, 0, 127, 0, 0, 127, 0, 0, 127, 0, 0, 127]),
-    quantizeOptions: {
-        quantizedRange: QUANTIZED_RANGE,
-        quantizedMinHeight: 0,
-        quantizedMaxHeight: 255
-    },
     heightMap: {data: new Float32Array(3 * 3), padding: 0}
 };
 
@@ -78,15 +70,10 @@ class TerrainTileLoader extends WorkerHTTPLoader {
 
     load(tile, success, error?) {
         if (tile.quadkey.length < this.min) {
-            const flatTerrain = createTerrainTile(tile.x, tile.y, tile.z,
-                FLAT_TERRAIN_DATA.indices,
-                FLAT_TERRAIN_DATA.vertices,
-                FLAT_TERRAIN_DATA.normals,
-                FLAT_TERRAIN_DATA.quantizeOptions,
+            const flatTerrain = createHeightmapTerrainFeature(tile.x, tile.y, tile.z,
                 FLAT_TERRAIN_DATA.heightMap
             );
-            flatTerrain.properties.dummy = true;
-            flatTerrain.properties.useHeightMap = true;
+            // flatTerrain.properties.dummy = true;
             return success(flatTerrain);
         }
         super.load(tile, success, error);

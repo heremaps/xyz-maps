@@ -28,7 +28,7 @@ import type {SphereBuffer} from '../buffer/types/SphereBuffer';
 import type {ModelBuffer} from '../buffer/types/ModelBuffer';
 import type {TerrainModelBuffer} from '../buffer/types/TerrainModelBuffer';
 import type {VerticalLineBuffer} from '../buffer/types/VerticalLineBuffer';
-import type {ProgramConstructor, ProgramMacros} from './Program';
+import type {ProgramConstructor, ShaderMacroDefines} from './Program';
 
 export type ProgramBufferMap = {
     Circle: PointBuffer;
@@ -53,7 +53,7 @@ export type ProgramBufferMap = {
 type ProgramConfiguration<Buffer extends GeometryBuffer = GeometryBuffer> = {
     program: ProgramConstructor<Buffer>;
     default?: boolean;
-    macros?: ProgramMacros;
+    macros?: ShaderMacroDefines;
 };
 
 export type ProgramConfigurationMap = {

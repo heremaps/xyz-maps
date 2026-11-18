@@ -22,7 +22,7 @@ import {getGeoBounds, tileXYToQuadKey} from '../../tile/TileUtils';
 import {TransferableCollector} from '../../loaders/webworker/TransferableCollector';
 import {RTINMeshBuilder, RTINMesh} from './RTINMeshBuilder';
 import {quantizeVertexData, computeEdgeIndices, computeMeshNormals} from './terrainUtils';
-import {extendHeightMapWithFullClamping, decodeHeights, cropHeightMap} from './heightmapUtils';
+import {extendHeightMapWithFullClamping, decodeHeights, cropHeightMap, clampHeightmap} from './heightmapUtils';
 import {TerrainTileFeature} from '../../features/TerrainFeature';
 import {XYZTerra} from './XYZTerra';
 import {TerrainTileLoaderOptions} from './TerrainWorkerLoader';
@@ -32,11 +32,9 @@ import webMercator from '../../projection/webMercator';
 
 declare const self: Worker;
 
-// const QUANTIZED_RANGE = 4095;
 const ENABLE_SKIRTS = true;
-const QUANTIZED_RANGE = 32767;
 // use 15 bit for height values, so that we can use the MSB to flag skirt vertices
-// const QUANTIZED_RANGE =  ENABLE_SKIRTS ? 32767 : 0xffff;
+const QUANTIZED_RANGE = 32767;
 const QUANTIZED_MIN_HEIGHT = -500;
 const QUANTIZED_MAX_HEIGHT = 9000;
 
@@ -46,35 +44,15 @@ type QuantizeOptions = {
     quantizedMaxHeight?: number
 };
 
-
-export const createTerrainTile = (
-    x: number, y: number, z: number,
-    indices: ArrayLike<number>,
-    vertices: ArrayLike<number>,
-    normals?: Float32Array | Int16Array | Int8Array,
-    quantizeOptions?: QuantizeOptions,
-    heightMap?: { data: Float32Array, padding: number }
-) => {
-    const feature = createTerrainFeature(x, y, z, indices, vertices);
-
-    if (normals) {
-        feature.properties.normals = normals;
-    }
-    if (heightMap) {
-        feature.properties.heightMap = heightMap;
-    }
-    return prepareFeature(feature, z, heightMap, null, quantizeOptions);
-};
 const createTerrainFeature = (
     x: number, y: number, z: number,
-    indices: ArrayLike<number>,
-    vertices: ArrayLike<number>,
-    sourceFormat: string = 'binary'
+    sourceFormat: string = 'binary',
+    indices?: ArrayLike<number>,
+    vertices?: ArrayLike<number>
 ): GeoJSONFeature => {
     let quadkey = tileXYToQuadKey(z, y, x);
     const bounds = getGeoBounds(z, y, x);
     const [minLon, minLat, maxLon, maxLat] = bounds;
-
     return {
         id: quadkey,
         type: 'Feature',
@@ -109,16 +87,9 @@ const terrainFactories = {
     }
 };
 
-const clampHeightmap = (heights: Float32Array, minVal: number, maxVal: number) => {
-    for (let i = 0; i < heights.length; i++) {
-        heights[i] = Math.max(minVal, Math.min(maxVal, heights[i]));
-    }
-};
-
+// Heightmaps must already be clamped by the input preparation path.
 const createMeshFromHeightMap = (heightMap: ArrayLike<number>, maxError: number = 1): RTINMesh => {
     const heightMapSize = Math.sqrt(heightMap.length);
-
-    clampHeightmap(heightMap as Float32Array, QUANTIZED_MIN_HEIGHT, QUANTIZED_MAX_HEIGHT);
 
     const meshBuilder = terrainFactories.get(heightMapSize);
     const mesh = meshBuilder.triangulate(heightMap, {
@@ -149,19 +120,26 @@ const quantizeMesh = (mesh: RTINMesh, heightMap: Float32Array) => {
     mesh.vertexSize = includeHeight ? 3 : 2;
 
     if (mesh.skirtToMainVertexMap && heightMap) {
-        for (const [i, j] of mesh.skirtToMainVertexMap) {
+        for (const [i] of mesh.skirtToMainVertexMap) {
             mesh.vertices[i * mesh.vertexSize] |= 0x8000; // MSB 16 Bit
         }
     }
     return mesh.vertices;
 };
 
-function createHeightmapTerrainFeature(x: number, y: number, z: number, mesh: RTINMesh, heightMap) {
-    return createTerrainFeature(x, y, z,
-        mesh.indices as Uint16Array | Uint32Array,
-        quantizeMesh(mesh, heightMap),
-        'terrarium'
-    );
+export function createHeightmapTerrainFeature(
+    x: number, y: number, z: number,
+    heightMap: { data: Float32Array, padding: number }
+): TerrainTileFeature {
+    const feature = createTerrainFeature(x, y, z, 'terrarium');
+    const properties = feature.properties;
+    properties.useHeightMap = true;
+    properties.size = 2;
+    properties.minHeight = 0;
+    properties.maxHeight = 0;
+    properties.minAltitude = 0;
+    properties.maxAltitude = 0;
+    return prepareFeature(feature, z, heightMap);
 }
 
 function prepareFeature(feature,
@@ -172,21 +150,11 @@ function prepareFeature(feature,
 ): TerrainTileFeature {
     if (feature) {
         const {properties} = feature;
-        if (Array.isArray(properties.indices)) {
-            const max = properties.indices.reduce((a, b) => Math.max(a, b), -Infinity);
-            properties.indices = new (max > 65535 ? Uint32Array : Uint16Array)(properties.indices);
-        }
-        if (Array.isArray(properties.vertices)) {
-            properties.vertices = new Uint16Array(properties.vertices);
-        }
-
         quantizeOptions ||= {};
         const quantizedRange = quantizeOptions.quantizedRange ?? QUANTIZED_RANGE;
         const quantizedMinHeight = quantizeOptions.quantizedMinHeight ?? QUANTIZED_MIN_HEIGHT;
         const quantizedMaxHeight = quantizeOptions.quantizedMaxHeight ?? QUANTIZED_MAX_HEIGHT;
         const quantizedHeightRange = quantizedMaxHeight - quantizedMinHeight;
-        // const srcNormalizeScale = properties.source.normalizeScale ||= 1 / (Math.pow(2, properties.vertices.BYTES_PER_ELEMENT * 8) - 1);
-        // properties.normalizeScale ??= {x: srcNormalizeScale, y: srcNormalizeScale, z: srcNormalizeScale * quantizedHeightRange};
         properties.quantizationRange ??= quantizedRange;
         properties.quantizedMinHeight ??= heightMap ? 0 : quantizedMinHeight;
         properties.quantizedMaxHeight ??= quantizedMaxHeight;
@@ -203,18 +171,31 @@ function prepareFeature(feature,
                 : data;
         }
 
+        if (properties.vertices && properties.indices) {
+            prepareMesh(feature, !heightMap, skirtToMainVertexMap);
+        }
+    }
+    return feature;
+}
+
+function prepareMesh(feature, computeNormals: boolean, skirtToMainVertexMap?: Map<number, number>) {
+    const {properties} = feature;
+    if (Array.isArray(properties.indices)) {
+        const max = properties.indices.reduce((a, b) => Math.max(a, b), -Infinity);
+        properties.indices = new (max > 65535 ? Uint32Array : Uint16Array)(properties.indices);
+    }
+    if (Array.isArray(properties.vertices)) {
+        properties.vertices = new Uint16Array(properties.vertices);
+    }
+    if (computeNormals) {
         const minLat = feature.geometry.coordinates[0][3][1];
         const maxLat = feature.geometry.coordinates[0][4][1];
         const centerLat = (minLat + maxLat) / 2;
         const worldSize = Math.pow(2, feature.id.length) * 256;
         const meterPerPixel = webMercator.earthCircumference(centerLat) / worldSize;
-
-        if (!heightMap) {
-            computeTerrainNormals(properties, meterPerPixel, skirtToMainVertexMap);
-        }
-        computeTerrainEdges(properties, skirtToMainVertexMap);
+        computeTerrainNormals(properties, meterPerPixel, skirtToMainVertexMap);
     }
-    return feature;
+    computeTerrainEdges(properties, skirtToMainVertexMap);
 }
 
 type EdgeIndices = { left: Uint16Array, right: Uint16Array, top: Uint16Array, bottom: Uint16Array };
@@ -281,6 +262,7 @@ class TerrainWorker extends HTTPWorker {
     private decodeOffset: number;
     private maxGeometricError: StyleZoomRange<number>;
     private heightMapPadding: number;
+    private generateHeightmapMesh: boolean;
 
     constructor(options: TerrainTileLoaderOptions = {}) {
         options = {responseType: 'json', ...options};
@@ -290,6 +272,7 @@ class TerrainWorker extends HTTPWorker {
         this.decodeOffset = options.heightOffset ?? 0;
         this.maxGeometricError = options.maxGeometricError;
         this.heightMapPadding = options.heightMapPadding ?? 0;
+        this.generateHeightmapMesh = options.generateHeightmapMesh ?? true;
         this.registerCustomMsgHandler('setMaxGeometricError');
         this.registerCustomMsgHandler('createMeshFromHeightMap');
     }
@@ -301,6 +284,7 @@ class TerrainWorker extends HTTPWorker {
     createMeshFromHeightMap(data: { zoom: number, centerLatitude: number, heightMap: Float32Array, error: number }) {
         let heightMap = data.heightMap;
         const croppedHeightMap = cropHeightMap(heightMap, 1, 1, 1, 1);
+        clampHeightmap(croppedHeightMap, QUANTIZED_MIN_HEIGHT, QUANTIZED_MAX_HEIGHT);
         const mesh = createMeshFromHeightMap(croppedHeightMap, data.error);
         const indices = mesh.indices;
         const vertices = quantizeMesh(mesh, croppedHeightMap);
@@ -327,59 +311,49 @@ class TerrainWorker extends HTTPWorker {
 
         if (data instanceof ArrayBuffer) {
             const {indices, vertices} = XYZTerra.decode(data);
-            feature = createTerrainFeature(x, y, z, indices as Uint16Array | Uint32Array, vertices as Float32Array, encoding);
+            feature = createTerrainFeature(x, y, z, encoding, indices, vertices);
             data = [feature];
-        } else {
-            if (data instanceof ImageBitmap) {
-                const heightMap = decodeHeights(
-                    getImageDataFromImageBitmap(data),
-                    encoding,
-                    'extrapolate', // 'backfill'
-                    this.decodeScale,
-                    this.decodeOffset
-                );
-                heightMapData = heightMap.data;
+        } else if (data instanceof ImageBitmap) {
+            const heightMap = decodeHeights(
+                getImageDataFromImageBitmap(data),
+                encoding,
+                'extrapolate',
+                this.decodeScale,
+                this.decodeOffset,
+                [QUANTIZED_MIN_HEIGHT, QUANTIZED_MAX_HEIGHT]
+            );
+            heightMapData = heightMap.data;
 
-                const mesh: RTINMesh = createMeshFromHeightMap(heightMapData, this.maxGeometricError[z]);
+            data = createTerrainFeature(x, y, z, encoding);
+
+            const terrainProperties: { [name: string]: any } = {
+                useHeightMap: true,
+                size: 2,
+                minHeight: heightMap.min,
+                maxHeight: heightMap.max,
+                minAltitude: heightMap.min,
+                maxAltitude: heightMap.max,
+                elevationTree: heightMap.elevationTree
+            };
+
+            if (this.generateHeightmapMesh) {
+                const mesh = createMeshFromHeightMap(heightMapData, this.maxGeometricError?.[z]);
+                terrainProperties.indices = mesh.indices;
+                terrainProperties.vertices = quantizeMesh(mesh, heightMapData);
                 skirtToMainVertexMap = mesh.skirtToMainVertexMap;
-                data = createHeightmapTerrainFeature(x, y, z, mesh, heightMapData);
-
-                // compute min and max height, used to optimize ray intersection
-                let minHeight = Infinity;
-                let maxHeight = -minHeight;
-                for (let height of heightMapData) {
-                    if (height < minHeight) minHeight = height;
-                    else if (height > maxHeight) maxHeight = height;
-                }
-                Object.assign(data.properties, {minHeight, maxHeight});
-
-                data.properties.useHeightMap = true;
-                data.properties.size = mesh.vertexSize;
-                data.properties.elevationTree = heightMap.elevationTree;
-                data.properties.minAltitude = heightMap.min;
-                data.properties.maxAltitude = heightMap.max;
-                // data.properties.heightScale = 1.0;
-                // heightMap = null;
             }
+
+            Object.assign(data.properties, terrainProperties);
+            feature = data;
+        } else {
             feature = data.type == 'Feature' ? data : data.features[0];
         }
 
         if (feature) {
-            prepareFeature(feature, z, feature.properties.useHeightMap && {data: heightMapData, padding: this.heightMapPadding}, skirtToMainVertexMap, {});
-
-            // properties.uv = (function createUVs(
-            //  vertices: Float64Array | Float32Array | Uint16Array | Int16Array | number[],
-            //  extentX: number,
-            //  extentY: number
-            //  ) {
-            //     const {length} = vertices;
-            //     const uv = new Float32Array(length / 3 * 2);
-            //     for (let i = 0, j = 0; i < length; i += 3) {
-            //         uv[j++] = vertices[i] / extentX;
-            //         uv[j++] = 1 - vertices[i + 1] / extentY;
-            //     }
-            //     return uv;
-            // })(properties.vertices, QUANTIZED_RANGE, QUANTIZED_RANGE);
+            prepareFeature(feature, z, feature.properties.useHeightMap && {
+                data: heightMapData || feature.properties.heightMap,
+                padding: this.heightMapPadding
+            }, skirtToMainVertexMap);
 
             transfer.add(feature.properties);
         }

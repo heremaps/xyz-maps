@@ -341,7 +341,7 @@ it('measures complete buffer construction with deterministic output and regular 
     const renderer = new GLRender({});
     const canvas = document.createElement('canvas');
     renderer.init(canvas, 1, new HeightMapTileCache());
-    const factory = new FeatureBufferBuilder(renderer.device, new CollisionHandler(null), 1);
+    const factory = new FeatureBufferBuilder(renderer.device, new CollisionHandler(null), 1, renderer.terrainGrid);
     const results = [];
     try {
         await document.fonts.load('12px monospace');

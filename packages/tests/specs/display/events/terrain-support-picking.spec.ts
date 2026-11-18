@@ -31,6 +31,7 @@ describe('Terrain support picking', () => {
     let overlay: TileLayer;
     let draped: Feature;
     let pixels: {x: number, y: number}[];
+    let gridUploads: {positions: number; indices: number};
 
     beforeAll(async () => {
         terrain = createPickingTerrain();
@@ -57,12 +58,29 @@ describe('Terrain support picking', () => {
             maxPitch: 75,
             layers: [terrain, overlay]
         });
-        await waitForViewportReady(map);
+        const canvas = map.getContainer().querySelector('canvas');
+        const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+        const uploads = vi.spyOn(gl, 'bufferData');
+        try {
+            await waitForViewportReady(map);
+            gridUploads = {
+                positions: uploads.mock.calls.filter(([, data]) =>
+                    data instanceof Uint16Array && data.length === 4481 * 2).length,
+                indices: uploads.mock.calls.filter(([, data]) =>
+                    data instanceof Uint16Array && data.length === 8704 * 3).length
+            };
+        } finally {
+            uploads.mockRestore();
+        }
         pixels = (await terrainScreenshot(map)).inside;
         expect(pixels.length, 'rendered draped polygon on the slope').toBeGreaterThan(20);
     });
 
     afterAll(() => map.destroy());
+
+    it('avoids shared-grid uploads when terrain meshes are available', () => {
+        expect(gridUploads).toEqual({positions: 0, indices: 0});
+    });
 
     beforeEach(async () => {
         terrain.pointerEvents(false);

@@ -19,6 +19,7 @@
 import {Texture} from './Texture';
 import {GraphicsDevice} from './device/GraphicsDevice';
 import {ElevationQuadTree, tileUtils} from '@here/xyz-maps-core';
+import {getTerrainHeightMapTextureOptions} from './TerrainSampling';
 
 export type TileXYZ = Uint32Array;
 
@@ -286,7 +287,7 @@ export class HeightMapTileCache {
             data: new Float32Array(size * size),
             width: size,
             height: size
-        });
+        }, getTerrainHeightMapTextureOptions(device));
     }
 
     getEmptyTexture(): Texture {

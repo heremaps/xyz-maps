@@ -22,7 +22,7 @@ import vertexShader from '../glsl/sky_vertex.glsl';
 // @ts-ignore
 import fragmentShader from '../glsl/sky_fragment.glsl';
 
-import Program, {ProgramMacros} from './Program';
+import Program, {ShaderMacroDefines} from './Program';
 import {GeometryBuffer} from '../buffer/GeometryBuffer';
 import {GraphicsDevice} from '../device/GraphicsDevice';
 import {PASS, RenderPass} from '../RenderPass';
@@ -30,7 +30,7 @@ import {RenderState} from '../RenderState';
 
 class SkyProgram extends Program {
     name = 'Sky';
-    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ProgramMacros) {
+    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ShaderMacroDefines) {
         super(device, devicePixelRation, macros);
 
         this.mode = device.gl.TRIANGLES;

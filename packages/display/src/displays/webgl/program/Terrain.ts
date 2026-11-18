@@ -19,9 +19,13 @@
 
 
 import type {TerrainModelBuffer} from '../buffer/types/TerrainModelBuffer';
-import ModelProgram from './Model';
+import ModelProgram, {MODEL_MACRO, MODEL_MACRO_BITS} from './Model';
 
-import Program, {PROGRAM_MACRO, ProgramInitOptions} from './Program';
+import {
+    ProgramInitOptions,
+    SHARED_MACRO,
+    ShaderMacroDefines
+} from './Program';
 import {RenderTile} from '../RenderTile';
 import {Texture} from '../Texture';
 import {IRenderTarget} from '../RenderTarget';
@@ -29,6 +33,13 @@ import {PASS} from '../RenderPass';
 import {ProgramContext} from '../GLRender';
 import {RenderTargetManager} from '../RenderTargetManager';
 
+export const TERRAIN_MACRO = {
+    TERRAIN_MODEL_HM: 1 << 0,
+    OVERLAY_MAP: 1 << 1,
+    TERRAIN_LIGHTING_FRAGMENT: 1 << 2,
+    DBG_GRID: 1 << 3,
+    TERRAIN_NORMAL_LINEAR_FILTER: 1 << 4
+} as const;
 
 class TerrainProgram extends ModelProgram<TerrainModelBuffer> {
     name = 'Terrain';
@@ -50,37 +61,54 @@ class TerrainProgram extends ModelProgram<TerrainModelBuffer> {
 
     static getBufferMacroMask(buffer: TerrainModelBuffer) {
         let mask = super.getBufferMacroMask(buffer);
+        let localMask = TERRAIN_MACRO.OVERLAY_MAP;
         if (buffer.heightMap || buffer.heightMapRef) {
-            mask &= ~PROGRAM_MACRO.USE_HEIGHTMAP;
-            mask |= PROGRAM_MACRO.TERRAIN_MODEL_HM;
+            mask &= ~SHARED_MACRO.USE_HEIGHTMAP;
+            localMask |= TERRAIN_MACRO.TERRAIN_MODEL_HM;
         }
-        mask |= PROGRAM_MACRO.OVERLAY_MAP;
-        return mask;
+        return this.addLocalMacroMask(mask, localMask, MODEL_MACRO_BITS);
     }
 
-    static getRenderMacroMask(context?: ProgramContext, supportsTerrainOcclusion = true) {
+    static getRenderMacroMask(
+        context?: ProgramContext,
+        supportsTerrainOcclusion = true
+    ) {
         let mask = super.getRenderMacroMask(context, supportsTerrainOcclusion);
+        let modelMask = 0;
+        let terrainMask = 0;
         if (TerrainProgram.terrainLightingInFragment) {
-            mask |= PROGRAM_MACRO.TERRAIN_LIGHTING_FRAGMENT;
+            terrainMask |= TERRAIN_MACRO.TERRAIN_LIGHTING_FRAGMENT;
+        }
+        if (context?.capabilities.linearFloatTextureFiltering) {
+            terrainMask |= TERRAIN_MACRO.TERRAIN_NORMAL_LINEAR_FILTER;
         }
         if ((context?.features.terrainMaterial?.shininess ?? 0) > 0) {
-            mask |= PROGRAM_MACRO.SPECULAR;
+            modelMask |= MODEL_MACRO.SPECULAR;
         }
         if (TerrainProgram.dbgGrid) {
-            mask |= PROGRAM_MACRO.DBG_GRID;
+            terrainMask |= TERRAIN_MACRO.DBG_GRID;
         }
-        return mask;
+        mask = this.addLocalMacroMask(mask, modelMask);
+        return this.addLocalMacroMask(mask, terrainMask, MODEL_MACRO_BITS);
     }
 
     static resolveMacroMask(bufferMask: number, renderStateMask: number) {
         let mask = super.resolveMacroMask(bufferMask, renderStateMask);
+        const heightMapMacro = this.shiftLocalMacroMask(TERRAIN_MACRO.TERRAIN_MODEL_HM, MODEL_MACRO_BITS);
 
         // Fragment lighting applies to heightmap-based terrain meshes only.
-        if (!(bufferMask & PROGRAM_MACRO.TERRAIN_MODEL_HM)) {
-            mask &= ~PROGRAM_MACRO.TERRAIN_LIGHTING_FRAGMENT;
+        if (!(bufferMask & heightMapMacro)) {
+            mask &= ~this.shiftLocalMacroMask(
+                TERRAIN_MACRO.TERRAIN_LIGHTING_FRAGMENT | TERRAIN_MACRO.TERRAIN_NORMAL_LINEAR_FILTER,
+                MODEL_MACRO_BITS
+            );
         }
 
         return mask;
+    }
+
+    static getMacrosFromMask(mask: number): ShaderMacroDefines {
+        return this.addLocalMacroDefines(mask, TERRAIN_MACRO, super.getMacrosFromMask(mask), MODEL_MACRO_BITS);
     }
 
     init(options: ProgramInitOptions & { tileOffscreenTextures: RenderTargetManager }) {

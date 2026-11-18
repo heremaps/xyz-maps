@@ -23,7 +23,7 @@ import vertexShader from '../glsl/rect_vertex.glsl';
 import fragmentShader from '../glsl/rect_fragment.glsl';
 
 import type {PointBuffer} from '../buffer/types/PointBuffer';
-import Program, {ProgramMacros} from './Program';
+import Program, {ShaderMacroDefines} from './Program';
 import {GLStates} from './GLStates';
 
 import {GraphicsDevice} from '../device/GraphicsDevice';
@@ -39,7 +39,7 @@ class RectProgram extends Program<PointBuffer> {
     });
 
 
-    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ProgramMacros) {
+    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ShaderMacroDefines) {
         super(device, devicePixelRation, macros);
 
         this.mode = device.gl.TRIANGLES;

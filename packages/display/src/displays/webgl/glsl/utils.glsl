@@ -101,7 +101,7 @@ uniform float meterPerpixel;
 // used when the heightmap comes from a parent tile (e.g. data at z14, heightmap at z13).
 uniform vec3 uHeightMapTransform;
 
-float getTerrainHeight(vec2 tilePixelPos) {
+vec2 getTerrainTexCoord(vec2 tilePixelPos) {
     float texSize = uHeightMapTileSize.x;
     float tileSize = uHeightMapTileSize.y;
     float padding = uHeightMapTileSize.z;
@@ -112,7 +112,12 @@ float getTerrainHeight(vec2 tilePixelPos) {
     // outside the tile intentionally address the neighbour padding ring.
     vec2 logicalUV = tilePixelPos / tileSize;
     logicalUV = uHeightMapTransform.xy + logicalUV * uHeightMapTransform.z;
-    vec2 texCoord = vec2(padding) + logicalUV * logicalGridSize;
+    return vec2(padding) + logicalUV * logicalGridSize;
+}
+
+float getTerrainHeight(vec2 tilePixelPos) {
+    float texSize = uHeightMapTileSize.x;
+    vec2 texCoord = getTerrainTexCoord(tilePixelPos);
     vec2 baseTexel = clamp(floor(texCoord), vec2(0.0), vec2(texSize - 2.0));
     vec2 f = clamp(texCoord - baseTexel, vec2(0.0), vec2(1.0));
     vec2 base = (baseTexel + 0.5) / texSize;
@@ -128,6 +133,18 @@ float getTerrainHeight(vec2 tilePixelPos) {
     return mix(mix(tl, tr, f.x), mix(bl, br, f.x), f.y) * u_exaggeration;
 }
 
+float getTerrainHeightForNormal(vec2 tilePixelPos) {
+#ifdef TERRAIN_NORMAL_LINEAR_FILTER
+    float texSize = uHeightMapTileSize.x;
+    vec2 texCoord = clamp(getTerrainTexCoord(tilePixelPos), vec2(0.0), vec2(texSize - 1.0));
+    // Convert clamped texel-space coordinates to normalized coordinates centered on texels.
+    vec2 uv = (texCoord + vec2(0.5)) / texSize;
+    return texture2D(uHeightMap, uv).r * u_exaggeration;
+#else
+    return getTerrainHeight(tilePixelPos);
+#endif
+}
+
 vec3 getTerrainNormal(vec2 tilePixelPos) {
     float texSize = uHeightMapTileSize.x;
     float tileSize = uHeightMapTileSize.y;
@@ -139,10 +156,10 @@ vec3 getTerrainNormal(vec2 tilePixelPos) {
     float hmSamples = max(1.0, (logicalSize - 1.0) * sourceScale);
     float stepPx = max(1.0, tileSize / hmSamples);
 
-    float hL = getTerrainHeight(tilePixelPos + vec2(-stepPx, 0.0));
-    float hR = getTerrainHeight(tilePixelPos + vec2(stepPx, 0.0));
-    float hD = getTerrainHeight(tilePixelPos + vec2( 0.0, - stepPx));
-    float hU = getTerrainHeight(tilePixelPos + vec2(0.0, stepPx));
+    float hL = getTerrainHeightForNormal(tilePixelPos + vec2(-stepPx, 0.0));
+    float hR = getTerrainHeightForNormal(tilePixelPos + vec2(stepPx, 0.0));
+    float hD = getTerrainHeightForNormal(tilePixelPos + vec2( 0.0, - stepPx));
+    float hU = getTerrainHeightForNormal(tilePixelPos + vec2(0.0, stepPx));
 
     float heightScale = u_zMeterToPixel / tileSize; // meterPerpixel
     float gradientScale = heightScale / stepPx;

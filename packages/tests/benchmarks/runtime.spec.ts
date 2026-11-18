@@ -63,14 +63,14 @@ it('measures builder startup, retained heap, and real native rendering', async (
         const samples: number[] = [];
         for (let i = 0; i < 64; i++) {
             const start = performance.now();
-            builders.push(new FeatureBufferBuilder(probe.device, null, 1));
+            builders.push(new FeatureBufferBuilder(probe.device, null, 1, probe.terrainGrid));
             samples.push(performance.now() - start);
         }
         const held = await commands.measureBufferHeap();
         const createTexture = vi.spyOn(probe.device.gl, 'createTexture');
         const deleteTexture = vi.spyOn(probe.device.gl, 'deleteTexture');
         try {
-            const builder = new FeatureBufferBuilder(probe.device, null, 1);
+            const builder = new FeatureBufferBuilder(probe.device, null, 1, probe.terrainGrid);
             builder.destroy();
             startup = {count: 64, samples, heap: {empty, held}, textures: {
                 created: createTexture.mock.calls.length, deleted: deleteTexture.mock.calls.length

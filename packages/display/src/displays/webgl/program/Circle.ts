@@ -23,7 +23,7 @@ import vertexShader from '../glsl/circle_vertex.glsl';
 import fragmentShader from '../glsl/circle_fragment.glsl';
 
 import type {PointBuffer} from '../buffer/types/PointBuffer';
-import Program, {ProgramMacros} from './Program';
+import Program, {ShaderMacroDefines} from './Program';
 import {GLStates} from './GLStates';
 
 import {GraphicsDevice} from '../device/GraphicsDevice';
@@ -37,7 +37,7 @@ class CircleProgram extends Program<PointBuffer> {
         depth: true
     });
 
-    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ProgramMacros) {
+    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ShaderMacroDefines) {
         super(device, devicePixelRation, macros);
 
         this.mode = device.gl.TRIANGLES;

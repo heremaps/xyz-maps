@@ -81,7 +81,7 @@ function withFactory(
 ) {
     const renderer = new GLRender({});
     renderer.init(document.createElement('canvas'), 1, new HeightMapTileCache());
-    const factory = new FeatureBufferBuilder(renderer.device, null, 1);
+    const factory = new FeatureBufferBuilder(renderer.device, null, 1, renderer.terrainGrid);
     const provider = new LocalProvider();
     const layer = new TileLayer({provider});
     const tile = new Tile('12222222222222', 'vector', true);

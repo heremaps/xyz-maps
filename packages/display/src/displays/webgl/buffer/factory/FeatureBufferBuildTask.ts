@@ -26,6 +26,7 @@ import {Layer} from '../../../Layers';
 import {CollisionGroup, FeatureBufferBuilder} from './FeatureBufferBuilder';
 import type {BatchesByZIndex} from './BufferBatch';
 import {GeometryBufferBucket} from '../GeometryBufferBucket';
+import {ModelBuffer} from '../types/ModelBuffer';
 import {PASS} from '../../RenderPass';
 
 const PROCESS_FEATURE_CHUNK_SIZE = 16;
@@ -182,7 +183,13 @@ export class FeatureBufferBuildTask extends Task<TaskInput, TaskData, FeatureBuf
 
                         if (finalizedBuffer == null) continue;
 
-                        finalizedBuffer.configureStyle(resolvedStyle, meterToPixel, hasAlphaColor, this.builder.textureManager, styleContext);
+                        if (finalizedBuffer instanceof ModelBuffer) {
+                            this.builder.modelBufferFactory.configureStyle(
+                                finalizedBuffer, resolvedStyle, meterToPixel, hasAlphaColor, this.builder.textureManager, styleContext
+                            );
+                        } else {
+                            finalizedBuffer.configureStyle(resolvedStyle, meterToPixel, hasAlphaColor, this.builder.textureManager, styleContext);
+                        }
                         const geoBuffer = finalizedBuffer.toRenderBuffer();
                         geoBuffer.pointerEvents = batch.pointerEvents;
                         buffers.push(geoBuffer);

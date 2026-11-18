@@ -23,18 +23,26 @@ import vertexShader from '../glsl/polygon_vertex.glsl';
 import fragmentShader from '../glsl/polygon_fragment.glsl';
 
 import type {PolygonBuffer} from '../buffer/types/PolygonBuffer';
-import Program, {PROGRAM_MACRO, ProgramMacros} from './Program';
+import Program, {ShaderMacroDefines} from './Program';
 
 import {GraphicsDevice} from '../device/GraphicsDevice';
+
+const POLYGON_MACRO = {
+    SPECULAR: 1 << 0
+} as const;
 
 class PolygonProgram extends Program<PolygonBuffer> {
     name = 'Polygon';
 
     static getBufferMacroMask(buffer: PolygonBuffer) {
-        return buffer.uniforms.specular ? PROGRAM_MACRO.SPECULAR : 0;
+        return this.addLocalMacroMask(0, buffer.uniforms.specular ? POLYGON_MACRO.SPECULAR : 0);
     }
 
-    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ProgramMacros) {
+    static getMacrosFromMask(mask: number): ShaderMacroDefines {
+        return this.addLocalMacroDefines(mask, POLYGON_MACRO, super.getMacrosFromMask(mask));
+    }
+
+    constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ShaderMacroDefines) {
         super(device, devicePixelRation, macros);
 
         this.mode = device.gl.TRIANGLES;

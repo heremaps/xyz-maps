@@ -412,7 +412,7 @@ describe('Unified buffer lifecycle', () => {
         const cache = new HeightMapTileCache();
         renderer.init(document.createElement('canvas'), 1, cache);
         const release = vi.fn((buffer: GeometryBuffer) => renderer.releaseSyntheticTerrainBuffer(buffer));
-        const planner = new TerrainFBOPlanner(cache, 4096, renderer.device, release);
+        const planner = new TerrainFBOPlanner(cache, 4096, renderer.device, release, renderer.terrainGrid);
         try {
             const pool = planner['syntheticPool'];
             const first = pool.acquire();
@@ -428,7 +428,14 @@ describe('Unified buffer lifecycle', () => {
             const source = new TerrainModelBuffer(geometry());
             source.addInstance(0, 0, 0);
             source.finalize('Terrain');
-            planner['configureSyntheticBuffer'](first, '1220', '122', source);
+            const entry = {
+                buffer: first as GeometryBuffer,
+                sourceBuffer: source,
+                sourceQK: '122',
+                sourceUniformNames: new Set<string>(),
+                lastUsedFrame: 0
+            };
+            planner['configureSyntheticBuffer'](entry, source);
             expect(first.cullFace()).toBe(source.cullFace());
             const ref = first.attributes.a_position;
             release(first);
@@ -436,7 +443,8 @@ describe('Unified buffer lifecycle', () => {
             const reused = pool.acquire();
             expect(reused).toBe(first);
             source.cullFace(0);
-            planner['configureSyntheticBuffer'](reused, '1230', '123', source);
+            entry.buffer = reused;
+            planner['configureSyntheticBuffer'](entry, source);
             expect(first.finalize('Terrain')).toBe(first);
             expect(first.groups).toHaveLength(1);
             expect(first.attributes.a_position).toBe(ref);
@@ -491,7 +499,7 @@ describe('Unified buffer lifecycle', () => {
     it('restarts construction and hands off render-only base buffers', () => {
         const renderer = new GLRender({});
         renderer.init(document.createElement('canvas'), 1, new HeightMapTileCache());
-        const factory = new FeatureBufferBuilder(renderer.device, null, 1);
+        const factory = new FeatureBufferBuilder(renderer.device, null, 1, renderer.terrainGrid);
         const provider = new LocalProvider();
         const layer = new TileLayer({provider});
         layer.setStyle({styleGroups: {point: [{zIndex: 0, type: 'Circle', radius: 5, fill: '#ff0000', collide: true}]},

@@ -23,6 +23,12 @@ import {TerrainTileProvider, TileLayer} from '@here/xyz-maps-core';
 
 /**
  * @hidden
+ * @internal
+ */
+export type TerrainTileHeightMapData = Uint16Array | Uint32Array | Float32Array;
+
+/**
+ * @hidden
  */
 export type TerrainTileMesh = {
     vertices: Uint16Array | Uint32Array | Float32Array;
@@ -36,11 +42,13 @@ export type TerrainTileMesh = {
     }
 }
 
-
 /**
- * The Properties of a Terrain Tile feature.
+ * Shared metadata for mesh-backed and heightmap-only terrain features.
+ *
+ * @hidden
+ * @internal
  */
-export type TerrainTileFeatureProperties = TerrainTileMesh & {
+export type TerrainTileFeatureCommonProperties = {
     /**
      * Indicates if the feature is a terrain tile.
      */
@@ -51,10 +59,53 @@ export type TerrainTileFeatureProperties = TerrainTileMesh & {
     [name: string]: any;
 
     /**
+     * Source tile metadata.
+     *
      * @internal
      * @hidden
      */
-    heightMap?: Uint16Array | Uint32Array | Float32Array;
+    source?: {
+        type: string;
+        tile: [number, number, number];
+    };
+
+    /**
+     * Optional imagery attached to the terrain tile.
+     *
+     * @internal
+     * @hidden
+     */
+    texture?: ImageData;
+
+    /**
+     * Whether the terrain uses its heightmap for rendering.
+     *
+     * @internal
+     * @hidden
+     */
+    useHeightMap?: boolean;
+
+    /**
+     * Number of components per mesh vertex.
+     *
+     * @internal
+     * @hidden
+     */
+    size?: number;
+
+    /**
+     * @internal
+     * @hidden
+     */
+    heightMap?: TerrainTileHeightMapData;
+
+    /**
+     * Heightmap border padding in samples.
+     *
+     * @internal
+     * @hidden
+     */
+    heightMapPadding?: number;
 
     /**
      * Minimum terrain altitude value present in the tile.
@@ -65,6 +116,7 @@ export type TerrainTileFeatureProperties = TerrainTileMesh & {
      * @hidden
      */
     minAltitude: number;
+
     /**
      * Maximum terrain altitude value present in the tile.
      * Represents the highest elevation contained in the height data for this tile.
@@ -76,6 +128,19 @@ export type TerrainTileFeatureProperties = TerrainTileMesh & {
     maxAltitude: number;
 
     /**
+     * Minimum and maximum values used to construct the terrain mesh.
+     *
+     * @internal
+     * @hidden
+     */
+    minHeight?: number;
+    /**
+     * @internal
+     * @hidden
+     */
+    maxHeight?: number;
+
+    /**
      * Serialized ElevationQuadTree data (Float32Array).
      * Contains pre-computed min/max/avg elevation statistics for child tile
      * subdivisions. Use ElevationQuadTree.deserialize() to reconstruct the tree
@@ -85,7 +150,56 @@ export type TerrainTileFeatureProperties = TerrainTileMesh & {
      * @hidden
      */
     elevationTree: Float32Array;
+
+    /**
+     * @internal
+     * @hidden
+     */
+    quantizationRange?: number;
+    /**
+     * @internal
+     * @hidden
+     */
+    quantizedMinHeight?: number;
+    /**
+     * @internal
+     * @hidden
+     */
+    quantizedMaxHeight?: number;
+    /**
+     * @internal
+     * @hidden
+     */
+    quantizationStep?: number;
+    /**
+     * @internal
+     * @hidden
+     */
+    heightScale?: number;
+    /**
+     * @internal
+     * @hidden
+     */
+    skirtHeight?: number;
 }
+
+/**
+ * @hidden
+ */
+export type TerrainTileHeightMapOnly = {
+    vertices?: never;
+    indices?: never;
+    normals?: never;
+    edgeIndices?: never;
+    heightMap: TerrainTileHeightMapData;
+};
+
+
+/**
+ * The Properties of a Terrain Tile feature.
+ */
+export type TerrainTileFeatureProperties = TerrainTileFeatureCommonProperties &
+    (TerrainTileMesh | TerrainTileHeightMapOnly);
 
 /**
  * This Feature represents a Terrain Tile.
@@ -96,7 +210,10 @@ export class TerrainTileFeature extends Feature<'Polygon'> {
     /**
      * The Properties of the Terrain Tile feature.
      * @inlineType TerrainTileFeatureProperties
+     * @inlineType TerrainTileFeatureCommonProperties
      * @inlineType TerrainTileMesh
+     * @inlineType TerrainTileHeightMapOnly
+     * @inlineType TerrainTileHeightMapData
      */
     properties: TerrainTileFeatureProperties;
 
@@ -120,7 +237,7 @@ export class TerrainTileFeature extends Feature<'Polygon'> {
      * @returns {Uint16Array | Uint32Array | Float32Array | null}
      *          The height map array, or null if not available.
      */
-    getHeightMap(): Uint16Array | Uint32Array | Float32Array | null {
+    getHeightMap(): TerrainTileHeightMapData | null {
         return this.properties.heightMap || null;
     }
 

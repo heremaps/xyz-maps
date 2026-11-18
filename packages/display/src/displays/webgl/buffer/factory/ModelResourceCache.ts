@@ -18,7 +18,7 @@
  */
 import {Texture, TextureOptions, ImageData, TextureData} from '../../Texture';
 import {ModelBuffer} from '../types/ModelBuffer';
-import type {FlexAttribute} from '../GeometryBuffer';
+import type {FlexAttribute, GeometryBuffer, IndexData} from '../GeometryBuffer';
 import {
     Material,
     ModelAlphaMode,
@@ -29,6 +29,22 @@ import {
 import {ObjParser} from '../../ObjParser';
 import {isTypedArray} from '../glType';
 import {GraphicsDevice} from '../../device/GraphicsDevice';
+
+export type SharedModelGeometry = {
+    attributes: GeometryBuffer['attributes'];
+    index: IndexData;
+    readonly wireframeIndex?: IndexData;
+};
+
+export type ResourceModelGeometry = ModelGeometry & {sharedGeometry?: SharedModelGeometry};
+
+export type ResourceModelData = Omit<ModelData, 'geometries'> & {
+    geometries: ResourceModelGeometry[];
+};
+
+export type ModelPreparationOptions = {
+    textureOptions?: {[uniform: string]: TextureOptions};
+};
 
 export class ModelTexture extends Texture {
     ref: number = 0;
@@ -46,6 +62,7 @@ export type PreparedModel = {
     references: number;
     textures: { [name: string]: ModelTexture };
     parts: {
+        sharedGeometry?: SharedModelGeometry;
         materialName: string;
         alphaMode?: ModelAlphaMode;
         alphaCutoff?: number;
@@ -177,7 +194,7 @@ export class ModelResourceCache {
     }
 
     private isValid(model: ModelData): boolean {
-        return !!(model?.faces?.length && model.geometries?.[model.faces[0].geometryIndex]);
+        return !!(model?.faces?.length && model.geometries?.[model.faces[0].geometryIndex]?.position);
         // return !!(model?.geometries?.length && model.faces?.length);
     }
 
@@ -226,7 +243,11 @@ export class ModelResourceCache {
         return this.models[id];
     }
 
-    initModel(id: number | string, data: ModelData): PreparedModel | false {
+    initModel(
+        id: number | string,
+        data: ResourceModelData,
+        options?: ModelPreparationOptions
+    ): PreparedModel | false {
         if (this.destroyed) throw new Error('Cannot prepare models in a destroyed ModelResourceCache');
         if (this.models[id] != undefined) return this.models[id];
 
@@ -278,7 +299,7 @@ export class ModelResourceCache {
                 material.pointSize = material.mode == 'Points' ? (material.pointSize ?? 1) : 0;
                 let attributes = sharedAttributes.get(geom);
                 if (!attributes) {
-                    attributes = ModelBuffer.init(geom);
+                    attributes = geom.sharedGeometry ? {} : ModelBuffer.init(geom);
                     sharedAttributes.set(geom, attributes);
                 }
 
@@ -316,6 +337,7 @@ export class ModelResourceCache {
                             wrapS,
                             wrapT
                         };
+                        Object.assign(texOptions, options?.textureOptions?.[key]);
                         uniforms[key] = this.initTexture(textureName, imgData, modelTextures, texOptions);
                     }
                 }
@@ -331,6 +353,7 @@ export class ModelResourceCache {
                 delete uniforms.flipY;
 
                 parts.push({
+                    sharedGeometry: geom.sharedGeometry,
                     materialName,
                     alphaMode,
                     alphaCutoff,
