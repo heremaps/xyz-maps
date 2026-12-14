@@ -22,7 +22,7 @@ import {drag} from 'triggerEvents';
 import {TileLayer} from '@here/xyz-maps-core';
 import {TestLocalProvider} from 'TestProviders';
 import {Map} from '@here/xyz-maps-display';
-import {Editor, NavlinkShape} from '@here/xyz-maps-editor';
+import {ConnectionCandidate, Editor, Navlink, NavlinkShape} from '@here/xyz-maps-editor';
 import {describe, beforeAll, afterAll, it, expect} from 'vitest';
 
 
@@ -231,5 +231,76 @@ describe('Navlink connection candidates', function() {
         link2.behavior('autoConnect', true);
         expect(link2.behavior('autoConnect')).toBe(true);
     });
-});
 
+    it('connects a dragged shape to an invisible candidate', async function() {
+        const layerStyle = linkLayer.getStyle();
+        const runtimeStyle = linkLayer.getRuntimeStyle();
+        const originalAssign = runtimeStyle.assign;
+        const originalAltitude = layerStyle.altitude;
+        runtimeStyle.assign = (feature, zoom) => feature.properties.hidden ? null : originalAssign.call(runtimeStyle, feature, zoom);
+
+        const target = editor.addFeature({
+            type: 'Feature',
+            id: 'hiddenTarget',
+            properties: {featureClass: 'NAVLINK', hidden: true},
+            geometry: {
+                type: 'LineString',
+                coordinates: editor.toGeoJSONCoordinates([{x: 400, y: 400}, {x: 600, y: 400}])
+            }
+        }, linkLayer) as Navlink;
+        const approach = editor.addFeature({
+            type: 'Feature',
+            id: 'approach',
+            properties: {featureClass: 'NAVLINK'},
+            geometry: {
+                type: 'LineString',
+                coordinates: editor.toGeoJSONCoordinates([{x: 500, y: 300}, {x: 500, y: 350}])
+            }
+        }, linkLayer) as Navlink;
+
+        let candidates: ConnectionCandidate[] = [];
+        let result: ReturnType<ConnectionCandidate['connect']>;
+        let error: unknown;
+        let dragStops = 0;
+        const onDragStop = (event) => {
+            if (event.target?.class !== 'NAVLINK_SHAPE') return;
+            dragStops++;
+            try {
+                candidates = (event.target as NavlinkShape).getConnectionCandidates();
+                if (candidates.length === 1) result = candidates[0].connect();
+            } catch (caught) {
+                error = caught;
+            }
+        };
+
+        try {
+            expect(linkLayer.getStyleGroup(target)).toBeNull();
+            approach.behavior({autoConnect: false});
+            approach.select();
+            editor.addEventListener('dragStop', onDragStop);
+
+            await drag(mapContainer, {x: 500, y: 350}, {x: 500, y: 400});
+
+            expect(error).toBeUndefined();
+            expect(dragStops).toBe(1);
+            expect(candidates).toHaveLength(1);
+            expect(candidates[0].link.id).toBe(target.id);
+            expect(result?.targetSplittedInto).toHaveLength(2);
+            expect(editor.search({id: target.id})).toHaveLength(0);
+            expect(approach.getConnectedLinks(1).map((link) => link.id).sort()).toEqual(
+                result.targetSplittedInto.map((link) => link.id).sort()
+            );
+
+            const splitTarget = result.targetSplittedInto[0];
+            expect(linkLayer.getStyleGroup(splitTarget)).toBeNull();
+            layerStyle.altitude = true;
+            expect(splitTarget._e().getStyleProperty(splitTarget, 'altitude')).toBe(true);
+            expect(splitTarget._e().getStyleProperty(splitTarget, 'strokeWidth')).toBeUndefined();
+            expect(approach._e().getStyleProperty(approach, 'strokeWidth')).toBeDefined();
+        } finally {
+            editor.removeEventListener('dragStop', onDragStop);
+            runtimeStyle.assign = originalAssign;
+            layerStyle.altitude = originalAltitude;
+        }
+    });
+});

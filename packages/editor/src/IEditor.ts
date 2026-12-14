@@ -268,7 +268,7 @@ export default class InternalEditor {
     };
 
     getStyleProperty(feature: Feature, propertyName?: string) {
-        const styleGroup = this.getStyle(feature);
+        const styleGroup = this.getStyle(feature) || [];
         for (let style of styleGroup) {
             if (style[propertyName] != UNDEF) {
                 return styleTools.getValue(propertyName, style, feature, this.display.getZoomlevel() ^ 0);
