@@ -88,6 +88,18 @@ export class RuntimeLayerStyle implements LayerStyle {
     definitions: LayerStyle['definitions'];
 
     backgroundColor?: LayerStyle['backgroundColor'];
+    /** {@inheritDoc LayerStyle.fog} */
+    fog?: LayerStyle['fog'];
+
+    /**
+     * Updates scene fog without invalidating tiles. Call `map.refresh()` afterward.
+     * Pass `undefined` to disable fog.
+     *
+     * @hidden
+     */
+    setFog(fog?: LayerStyle['fog']) {
+        this.fog = fog && {...fog};
+    }
     lights: LayerStyle['lights'] = {};
 
     /**

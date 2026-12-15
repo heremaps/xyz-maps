@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>XYZ Maps Example: Terrain Fog</title>
+    <style>
+        #map { position: absolute; inset: 0; }
+        #fog { position: absolute; top: 12px; left: 12px; right: 12px; width: 300px; max-width: calc(100% - 24px); box-sizing: border-box; padding: 12px; background: white; }
+        #fog .row { display: flex; align-items: center; gap: 12px; }
+        #fog .distances { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 8px 0; }
+        #fog input[type="range"] { display: block; width: 100%; margin: 4px 0; }
+        @media (max-width: 290px) {
+            #fog .distances { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+<div id="map"></div>
+<form id="fog">
+    <div class="row">
+        <label><input id="enabled" type="checkbox" checked> Fog</label>
+        <input id="color" type="color" value="#fbfbfb" aria-label="Fog color">
+    </div>
+    <div class="distances">
+        <div>
+            <label for="near">Near</label> <output id="near-value" for="near">0.00</output>
+            <input id="near" type="range" min="-1" max="1" step="0.01" value="0">
+        </div>
+        <div>
+            <label for="far">Far</label> <output id="far-value" for="far">0.90</output>
+            <input id="far" type="range" min="-1" max="1" step="0.01" value="0.9">
+        </div>
+    </div>
+    <label for="sky-blend">Sky blend</label> <output id="sky-blend-value" for="sky-blend">0.20</output>
+    <input id="sky-blend" type="range" min="0" max="1" step="0.01" value="0.2">
+</form>
+</body>
+</html>

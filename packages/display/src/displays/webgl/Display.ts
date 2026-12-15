@@ -50,6 +50,7 @@ import {HeightMapTileCache, HeightMapTileData, sampleHeightMap} from './HeightMa
 import {DisplayTileTask} from '../BasicTile';
 import {PASS} from './RenderPass';
 import {parseRGBA} from '../styleTools';
+import {Color as ColorUtils} from '@here/xyz-maps-common';
 import {TerrainFBOPlanner} from './TerrainFBOPlanner';
 
 import {GRID_PITCH_CLAMP, FIXED_TILE_PITCH_THRESHOLD} from './constants';
@@ -259,7 +260,32 @@ class WebGlDisplay extends BasicDisplay {
         this.render.setSkyColor(color);
     }
 
+    private updateEnvironmentStyle() {
+        const layer = this.layers[0]?.layer;
+        const style = layer instanceof TileLayer ? layer.getRuntimeStyle() : undefined;
+        this.initSky(style?.skyColor ?? [1, 0, 0, 1]);
+    }
+
+    private appliedFog?: RuntimeLayerStyle['fog'];
+
+    private updateFogStyle() {
+        const layer = this.layers[0]?.layer;
+        const fog = layer instanceof TileLayer ? layer.getRuntimeStyle()?.fog : undefined;
+        if (fog !== this.appliedFog) {
+            this.appliedFog = fog;
+            this.render.setFog(fog && ColorUtils.toRGB(fog.color), fog?.range, fog?.skyBlend);
+        }
+    }
+
+    protected override onLayerStyleChange(layer: Layer) {
+        if (layer === this.layers[0]) {
+            this.updateEnvironmentStyle();
+            this.update(true);
+        }
+    }
+
     addLayer(layer: TileLayer | CustomLayer, index: number, styles?: RuntimeLayerStyle): Layer {
+        const previousBottomLayer = this.layers[0];
         const displayLayer = super.addLayer(layer, index, styles);
 
         if (displayLayer) {
@@ -268,8 +294,8 @@ class WebGlDisplay extends BasicDisplay {
             }
         }
 
-        if (displayLayer?.index == 0) {
-            this.initSky(styles?.skyColor || [1, 0, 0, 1]);
+        if (this.layers[0] !== previousBottomLayer) {
+            this.updateEnvironmentStyle();
         }
         // this.initLights(displayLayer);
         return displayLayer;
@@ -279,7 +305,11 @@ class WebGlDisplay extends BasicDisplay {
         const displayLayer = this.layers.get(layer);
         this.collision.removeTiles(displayLayer);
         this.render.processedLight[displayLayer.index] = undefined;
-        return super.removeLayer(layer);
+        const index = super.removeLayer(layer);
+        if (index === 0) {
+            this.updateEnvironmentStyle();
+        }
+        return index;
     }
 
     unproject(x: number, y: number, z?: number, inverseMatrix?: Float32Array): number[] {
@@ -898,13 +928,14 @@ class WebGlDisplay extends BasicDisplay {
         const backgroundColor = display.layers[0]?.getBackgroundColorRGBA(display.zoom)
             || parseRGBA(this.globalBgc, display.zoom);
 
+        this.updateFogStyle();
         render.beginFrame(
             backgroundColor,
             this.layers.getTerrainColor(display.zoom),
             exaggeration,
             terrainStyle?.material
         );
-        render.drawSky(this.horizonY, this.h, this.maxHorizonY);
+        render.drawSky(this.horizonY, this.h, this.maxHorizonY, backgroundColor);
 
         render.zIndexLength = maxZIndex;
 

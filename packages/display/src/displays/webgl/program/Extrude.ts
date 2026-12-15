@@ -35,6 +35,7 @@ const EXTRUDE_MACRO = {
 } as const;
 
 class ExtrudeProgram extends Program<ExtrudeBuffer> {
+    static override readonly supportsFog = true;
     name = 'Extrude';
 
     glStates = new GLStates({

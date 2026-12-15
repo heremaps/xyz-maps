@@ -7,6 +7,23 @@ vec4 snapToScreenPixel(vec4 position, vec2 resolution) {
 }
 #end snapToScreenPixel
 
+#begin fog
+#ifdef USE_FOG
+uniform vec3 u_fogColor;
+uniform highp vec2 u_fogRange;
+
+vec3 applyFogAtDepth(vec3 color, float alpha, highp float viewDepth) {
+    float fog = smoothstep(u_fogRange.x, u_fogRange.y, viewDepth);
+    return mix(color, u_fogColor * alpha, fog);
+}
+
+vec3 applyFog(vec3 color, float alpha) {
+    // Clip-space W is view depth for the main perspective projection.
+    return applyFogAtDepth(color, alpha, 1.0 / gl_FragCoord.w);
+}
+#endif
+#end fog
+
 #begin terrainOcclusion
 #if defined(TERRAIN_OCCLUSION)
 

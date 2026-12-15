@@ -45,6 +45,7 @@ export const MODEL_MACRO_BITS = getMacroBitCount(MODEL_MACRO);
 
 
 class ModelProgram<Buffer extends ModelBuffer = ModelBuffer> extends Program<Buffer> {
+    static override readonly supportsFog = true;
     name = 'Model';
 
     /**

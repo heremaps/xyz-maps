@@ -29,6 +29,7 @@ import {PASS, RenderPass} from '../RenderPass';
 import {RenderState} from '../RenderState';
 
 class SkyProgram extends Program {
+    static override readonly supportsFog = true;
     name = 'Sky';
     constructor(device: GraphicsDevice, devicePixelRation: number, macros?: ShaderMacroDefines) {
         super(device, devicePixelRation, macros);
@@ -80,6 +81,8 @@ export const createSkyBuffer = () => {
     tileBuffer.id = 'sky';
     tileBuffer.addUniform('u_fill', [0, 0, 0, 1]);
     tileBuffer.addUniform('u_horizon', [0, 0]);
+    tileBuffer.addUniform('u_skyFog', [0, 0, 0, 0]);
+    tileBuffer.addUniform('u_groundProjection', [0, 0, 0]);
     // tileBuffer.clip = false;
     tileBuffer.depth = false;
     // tileBuffer.depthMask = false;

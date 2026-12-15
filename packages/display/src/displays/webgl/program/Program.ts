@@ -157,7 +157,8 @@ export type ColorMask = {
 
 export const SHARED_MACRO = {
     USE_HEIGHTMAP: 1 << 0,
-    TERRAIN_OCCLUSION: 1 << 1
+    TERRAIN_OCCLUSION: 1 << 1,
+    USE_FOG: 1 << 2
 } as const;
 
 export function getMacroBitCount(registry: Readonly<Record<string, number>>): number {
@@ -197,6 +198,7 @@ export type ProgramInitOptions = {
 };
 
 export type ProgramConstructor<Buffer extends GeometryBuffer = GeometryBuffer> = {
+    readonly supportsFog: boolean;
     new(device: GraphicsDevice, devicePixelRatio: number, macros?: ShaderMacroDefines): Program<Buffer>;
     getBufferMacroMask(buffer: Buffer): number;
     getRenderMacroMask: typeof Program.getRenderMacroMask;
@@ -214,6 +216,7 @@ export type ProgramConstructor<Buffer extends GeometryBuffer = GeometryBuffer> =
 const TERRAIN_SURFACE_DEPTH_BIAS = -(1 << 2);
 
 class Program<Buffer extends GeometryBuffer = GeometryBuffer> {
+    static readonly supportsFog: boolean = false;
     protected vertexShaderSrc: string;
     protected fragmentShaderSrc: string;
     protected framebuffer: WebGLFramebuffer;
@@ -673,7 +676,11 @@ class Program<Buffer extends GeometryBuffer = GeometryBuffer> {
         }
     }
 
-    initViewUniforms(_displayUniforms: ViewUniforms, isOffscreenPass = false) {
+    initViewUniforms(viewUniforms: ViewUniforms, isOffscreenPass = false) {
+        if (this.macros.USE_FOG) {
+            this.initUniform('u_fogColor', viewUniforms.fogColor);
+            this.initUniform('u_fogRange', viewUniforms.fogDepthRangePx);
+        }
         if (this.macros.TERRAIN_OCCLUSION && !isOffscreenPass) {
             const terrainDepth = this.screenTarget?.getDepthTexture();
             if (terrainDepth) {

@@ -36,7 +36,7 @@ import TerrainProgram from './program/Terrain';
 import HeatmapProgram from './program/Heatmap';
 import VerticalLineProgram from './program/VerticalLine';
 import {createSkyBuffer, createSkyMatrix, SkyProgram} from './program/Sky';
-import Program, {ColorMask, CompiledUniformMap} from './program/Program';
+import Program, {ColorMask, CompiledUniformMap, SHARED_MACRO} from './program/Program';
 import type {ProgramConfigurationMap} from './program/ProgramRegistry';
 import {
     createGridTextBuffer,
@@ -126,6 +126,8 @@ export type BufferCache = WeakMap<Attribute | IndexData, WebGLBuffer>;
 
 
 export type ViewUniforms = {
+    fogColor: [number, number, number];
+    fogDepthRangePx: [number, number];
     fixedView: number;
     rz: number;
     elapsedTime: number;
@@ -253,11 +255,36 @@ export class GLRender implements BasicRender {
     distanceCam2Center: number;
 
     private viewUniforms: ViewUniforms = {
+        fogColor: [0, 0, 0],
+        fogDepthRangePx: [0, 1],
         rz: 0,
         elapsedTime: 0,
         fixedView: 0,
         inverseMatrix: new Float32Array(16)
     };
+    private fogStyleRange?: readonly [number, number];
+    private fogCenterDepthPx = 0;
+    private fogDepthSpanPx = 1;
+
+    setFog(color?: Color.RGBA, range?: readonly [number, number], skyBlend = 0) {
+        const skyFog = this.skyBuffer.getUniform('u_skyFog');
+        this.fogStyleRange = undefined;
+        skyFog[3] = 0;
+        if (!color || !range) return;
+        const [near, far] = range;
+        if (typeof near !== 'number' || typeof far !== 'number' || !(-1 <= near && near < far && far <= 1)) {
+            return;
+        }
+        this.fogStyleRange = range;
+        if (typeof skyBlend === 'number' && 0 <= skyBlend && skyBlend <= 1) {
+            skyFog[3] = skyBlend;
+        }
+        const {fogColor} = this.viewUniforms;
+        skyFog[0] = fogColor[0] = color[0];
+        skyFog[1] = fogColor[1] = color[1];
+        skyFog[2] = fogColor[2] = color[2];
+        this.updateFogUniformRange();
+    }
     private bufferLightUniforms: CompiledUniformMap;
     private terrainHeightMapCache: HeightMapTileCache;
     private ubo: {
@@ -745,7 +772,11 @@ export class GLRender implements BasicRender {
         const centerPixelY = pixelHeight * .5;
         // one texel equals one pixel at sea level (z=0)
         // Calculate base targetZ as if the map were flat
-        const targetZ = centerPixelY / Math.tan(halfVFOV);
+        const tanHalfVFOV = Math.tan(halfVFOV);
+        const sinHalfVFOV = Math.sin(halfVFOV);
+        const sinPitch = Math.sin(rotX);
+        const cosPitch = Math.cos(rotX);
+        const targetZ = centerPixelY / tanHalfVFOV;
 
         const zMeterToDisplayPixel = scale * this.zMeterToMapPixel;
 
@@ -766,28 +797,28 @@ export class GLRender implements BasicRender {
         // remains frozen afterwards. This matches Display.calcHorizonYOffset().
         const gridPitch = Math.min(rotX, GRID_PITCH_CLAMP);
         const gridDenominator = Math.cos(gridPitch + halfVFOV);
-        const flatGridDistanceY = targetZ * Math.sin(halfVFOV) / gridDenominator;
+        const flatGridDistanceY = targetZ * sinHalfVFOV / gridDenominator;
 
         // Screen-space y/depth ratio of the frozen flat grid edge at the actual pitch.
         // For rotX <= GRID_PITCH_CLAMP this equals the top frustum ray; for overpitch it
         // is the clamped horizon line projected with the current camera pitch.
-        const flatGridDepth = targetZ + flatGridDistanceY * Math.sin(rotX);
-        const flatGridViewY = flatGridDistanceY * Math.cos(rotX);
+        const flatGridDepth = targetZ + flatGridDistanceY * sinPitch;
+        const flatGridViewY = flatGridDistanceY * cosPitch;
         const horizonRatio = flatGridViewY / flatGridDepth;
 
         // Find the point on the lowest terrain plane that projects to the same screen-space
         // horizon ratio. This prevents clipping before the horizon when the pivot is high
         // but distant terrain is much lower.
-        const terrainDenominator = Math.cos(rotX) - horizonRatio * Math.sin(rotX);
+        const terrainDenominator = cosPitch - horizonRatio * sinPitch;
         const terrainGridDistanceY = belowPivotZ
-            ? (horizonRatio * (targetZ + belowPivotZ * Math.cos(rotX)) + belowPivotZ * Math.sin(rotX)) / terrainDenominator
+            ? (horizonRatio * (targetZ + belowPivotZ * cosPitch) + belowPivotZ * sinPitch) / terrainDenominator
             : flatGridDistanceY;
 
         // Project the terrain edge onto the camera's view-depth axis:
         //   targetZ                         -> base camera distance to the pivot plane
         //   terrainGridDistanceY * sin(P)   -> depth gained by moving forward on the map plane
         //   belowPivotZ * cos(P)            -> depth gained by terrain lying below the pivot plane
-        let zFar = targetZ + terrainGridDistanceY * Math.sin(rotX) + belowPivotZ * Math.cos(rotX);
+        let zFar = targetZ + terrainGridDistanceY * sinPitch + belowPivotZ * cosPitch;
         // Small buffer to avoid precision issues.
         zFar *= 1.001;
 
@@ -868,9 +899,41 @@ export class GLRender implements BasicRender {
         // this.distanceCam2Center = 0.5 / Math.tan(halfVFOV) * pixelHeight;
         this.distanceCam2Center = targetZ;
 
+        this.updateFogRange(targetZ, halfVFOV, sinHalfVFOV, terrainPivotZ, zMeterToDisplayPixel, cosPitch, sinPitch * tanHalfVFOV);
         this.initSharedUniforms();
 
         this.initDisplayUniforms();
+    }
+
+    private updateFogRange(
+        targetZ: number, halfVFOV: number, sinHalfVFOV: number, terrainPivotZ: number,
+        pixelsPerMeter: number, cosPitch: number, raySlope: number
+    ) {
+        const cameraHeightPx = targetZ * cosPitch + terrainPivotZ;
+        // The background intersects the sea-level plane, not the terrain pivot plane.
+        const groundProjection = this.skyBuffer.getUniform('u_groundProjection');
+        groundProjection[0] = cameraHeightPx;
+        groundProjection[1] = cosPitch;
+        groundProjection[2] = raySlope;
+        // The pivot update preserves camera altitude, not distance to the terrain pivot.
+        // Keep the relative fog scale tied to that altitude without dividing by zero at vertical pitch.
+        const referenceCos = Math.max(cosPitch, 0.01);
+        this.fogCenterDepthPx = Math.max(targetZ * referenceCos + terrainPivotZ, pixelsPerMeter) / referenceCos;
+        const rearEdgeDistancePx = this.fogCenterDepthPx * sinHalfVFOV / Math.cos(GRID_PITCH_CLAMP + halfVFOV);
+        this.fogDepthSpanPx = rearEdgeDistancePx * Math.sin(GRID_PITCH_CLAMP);
+        this.updateFogUniformRange();
+    }
+
+    private updateFogUniformRange() {
+        const range = this.fogStyleRange;
+        if (!range) return;
+        const {fogDepthRangePx} = this.viewUniforms;
+        fogDepthRangePx[0] = this.getFogViewDepth(range[0]);
+        fogDepthRangePx[1] = this.getFogViewDepth(range[1]);
+    }
+
+    private getFogViewDepth(value: number): number {
+        return this.fogCenterDepthPx + value * (value < 0 ? this.fogCenterDepthPx : this.fogDepthSpanPx);
     }
 
     private updateCamWorld(camWorld: Float32Array | Float64Array) {
@@ -1097,15 +1160,14 @@ export class GLRender implements BasicRender {
     ): void {
         const buffer: GeometryBuffer = renderTile.buffer;
         const {pass} = this;
-        const program: Program = this.getProgram(buffer);
+        const usesOffscreen = renderTile.needsOffscreenPass();
+        const program = this.getProgram(buffer);
 
         if (program) {
             let isScaledTile = mvpMat == null && dZoom !== undefined;
             dZoom ||= 1;
 
             const zIndex = renderTile.z;
-            // const usesOffscreen = buffer.renderTarget === RenderTarget.OffscreenTerrain;
-            const usesOffscreen = renderTile.needsOffscreenPass();
             let mapScale = this.scale;
 
             const compiledUniforms = buffer.compileUniforms(this.uniformZoomBucket);
@@ -1553,13 +1615,16 @@ export class GLRender implements BasicRender {
     }
 
 
-    drawSky(horizonY: number, height: number, maxHorizonY: number) {
-        if (!horizonY) return; // sky is not visible
+    drawSky(horizonY: number, height: number, maxHorizonY: number, backgroundColor: Color.RGBA) {
+        if (!height || (!horizonY && !this.fogStyleRange)) return;
 
         const {skyBuffer} = this;
         const horizon = skyBuffer.getUniform('u_horizon');
         horizon[0] = 2 * horizonY / height;
         horizon[1] = 2 * maxHorizonY; // pitch:85 (->) 0.4198
+        if (this.fogStyleRange) {
+            skyBuffer.addUniform('u_groundColor', backgroundColor);
+        }
         // make sure uniforms are being updated...
         skyBuffer.clearUniformCache();
 
@@ -1622,19 +1687,23 @@ export class GLRender implements BasicRender {
 
     private getProgram(buffer: GeometryBuffer) {
         const type = buffer.type;
-        const ProgramClass = this.programConfig[type]?.program;
+        const config = this.programConfig[type];
 
-        if (!ProgramClass) {
+        if (!config) {
             return;
         }
 
+        const ProgramClass = config.program;
         buffer.macroMask ??= ProgramClass.getBufferMacroMask(buffer);
 
         const renderStateMask = this.renderStateMacroMasks[type] ??= ProgramClass.getRenderMacroMask(
             this.mapContext,
             this.supportsTerrainOcclusion()
         );
-        const mask = ProgramClass.resolveMacroMask(buffer.macroMask, renderStateMask);
+        const fogMask = this.fogStyleRange && ProgramClass.supportsFog
+            ? SHARED_MACRO.USE_FOG
+            : 0;
+        const mask = ProgramClass.resolveMacroMask(buffer.macroMask, renderStateMask | fogMask);
 
         return this.programVariantsByType[type].get(mask) || this.createProgramVariant(type, mask);
     }
@@ -1653,9 +1722,8 @@ export class GLRender implements BasicRender {
     }
 
     shouldDrawInPass(renderTile: RenderTile, renderPass?: RenderPass): boolean {
-        const buffer: GeometryBuffer = renderTile.buffer;
         const pass = renderPass ? renderPass.type : this.pass;
-        const program: Program = this.getProgram(buffer);
+        const program = this.getProgram(renderTile.buffer);
         return program?.isPassRequired(pass, renderTile.pass);
     }
 

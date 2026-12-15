@@ -138,6 +138,10 @@ export class TerrainTileLayerStyle extends RuntimeLayerStyle {
          */
         skyColor?: LayerStyle['skyColor'],
         /**
+         * Configures scene-wide distance fog. See {@link LayerStyle.fog}.
+         */
+        fog?: LayerStyle['fog'],
+        /**
          * Defines the background color of the terrain layer, shown when terrain data is not fully loaded.
          */
         backgroundColor?: LayerStyle['backgroundColor']
@@ -214,6 +218,7 @@ export class TerrainTileLayerStyle extends RuntimeLayerStyle {
         const buildModel = createTerrainModelBuilder(material);
 
         Object.assign(this, <LayerStyle>{
+            fog: style.fog,
             skyColor: style.skyColor || {
                 'type': 'LinearGradient',
                 'stops': {

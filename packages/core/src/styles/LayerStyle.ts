@@ -321,6 +321,31 @@ export type Color = string | number | [number, number, number, number?];
  * ```
  */
 export interface LayerStyle {
+    /**
+     * Scene-wide WebGL fog. Only the bottom layer supplies the configuration.
+     * Omitting it on that layer disables fog.
+     */
+    fog?: {
+        /**
+         * Fog color. The alpha component is ignored.
+         */
+        color: Color;
+        /**
+         * Normalized view depths with `-1 <= near < far <= 1`.
+         * An invalid range disables fog.
+         * `-1` is the camera, `0` is the sea-level reference along the view axis,
+         * and `1` is the rear edge of the reference grid at its pitch limit.
+         * On terrain, `0` need not coincide with the visible map center.
+         */
+        range: readonly [near: number, far: number];
+        /**
+         * Position in the sky color gradient where the fade from fog color ends, from 0 to 1.
+         * Set to `0` to disable the fade. Invalid values also disable the fade.
+         *
+         * @defaultValue 0
+         */
+        skyBlend?: number;
+    };
 
     /**
      * Default altitude mode for all styles in this layer.

@@ -78,6 +78,7 @@ vec3 applyOverlay(vec3 baseRgb, vec2 texCoord) {
 #endif
 
 #include "light.glsl"
+#include "utils.glsl/fog"
 
 void main() {
     #ifdef FRAGMENT_TILE_CLIP
@@ -155,6 +156,10 @@ void main() {
     #ifdef MODEL_ALPHA_BLEND
     totalColor.a = alpha;
     totalColor.rgb *= totalColor.a;
+    #endif
+
+    #ifdef USE_FOG
+    totalColor.rgb = applyFog(totalColor.rgb, totalColor.a);
     #endif
 
     gl_FragColor = totalColor;

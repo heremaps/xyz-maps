@@ -77,6 +77,10 @@
       "docs": "interfaces/core.terraintilelayeroptions.html"
     },
     {
+      "file": "./display/fog.html",
+      "docs": "interfaces/core.layerstyle.html#fog"
+    },
+    {
       "file": "./display/terrain_clamped_points.html",
       "docs": "interfaces/core.boxstyle.html#altitude"
     }

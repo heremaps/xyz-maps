@@ -192,9 +192,12 @@ abstract class Display {
                 displayLayer.initStyle();
                 displayLayer.setBackgroundColor((style as RuntimeLayerStyle).backgroundColor);
                 display.buckets.tiles.forEach((t) => t.clear(index));
+                display.onLayerStyleChange(displayLayer);
             }
         };
     }
+
+    protected onLayerStyleChange(_layer: Layer) {}
 
     static getPixelRatio(dpr: string | number | any) {
         dpr = dpr == 'auto'
