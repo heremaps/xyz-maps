@@ -21,7 +21,7 @@ import {global, Color as ColorUtils} from '@here/xyz-maps-common';
 import {Tile, TileLayer, CustomLayer, RuntimeLayerStyle, Color, tile} from '@here/xyz-maps-core';
 import {getElDimension, createCanvas} from '../DOMTools';
 import {Layers, Layer} from './Layers';
-import FeatureModifier from './FeatureModifier';
+import RenderTileUpdater from './RenderTileUpdater';
 import BasicRender from './BasicRender';
 import BasicTile from './BasicTile';
 import BasicBucket from './BasicBucket';
@@ -93,9 +93,9 @@ abstract class Display {
     rx: number;
     rz: number;
     render: BasicRender;
-    buckets: BasicBucket;
+    displayTileCache: BasicBucket;
     listeners: { [event: string]: (a1?, a2?) => void };
-    tiles: DisplayTile[];
+    viewportTiles: DisplayTile[];
     protected grid: Grid;
     /**
      * Terrain altitude used as the camera's pitch/rotation pivot. Remains fixed during camera interactions and
@@ -143,7 +143,7 @@ abstract class Display {
         display.render = tileRenderer;
         // tileRenderer.mapContext = this.mapContext;
         display.tileSize = tileSize;
-        display.buckets = bucketPool;
+        display.displayTileCache = bucketPool;
         display.layers = new Layers();
         display.w = w;
         display.h = h;
@@ -153,36 +153,36 @@ abstract class Display {
         display.setSize(w, h);
         display.setBGColor();
 
-        const featureModifier = new FeatureModifier(display, tileRenderer);
+        const renderTileUpdater = new RenderTileUpdater(display);
 
         display.listeners = {
             'clear': (ev) => {
                 const {tiles, layer} = ev.detail;
-                featureModifier.clear(layer, tiles);
+                renderTileUpdater.invalidateLayerTiles(layer, tiles);
             },
 
             'featuresAdd': (ev) => {
                 const {features, tiles, layer} = ev.detail;
                 if (tiles?.length) {
-                    featureModifier.add(features, tiles, layer);
+                    renderTileUpdater.updateFeatureTiles(features, tiles, layer);
                 }
             },
 
             'featuresRemove': (ev) => {
                 const {features, tiles, layer} = ev.detail;
                 if (tiles) {
-                    featureModifier.remove(features, tiles, layer);
+                    renderTileUpdater.updateFeatureTiles(features, tiles, layer);
                 }
             },
 
             'featureCoordinatesChange': (ev) => {
                 const {feature, prevBBox, prevCoordinates, layer} = ev.detail;
-                featureModifier.updateGeometry(feature, prevBBox, prevCoordinates, layer);
+                renderTileUpdater.updateGeometry(feature, prevBBox, prevCoordinates, layer);
             },
 
             'styleGroupChange': (ev) => {
-                const {feature, styleGroup, layer} = ev.detail;
-                featureModifier.repaint(feature, styleGroup, layer);
+                const {feature, layer} = ev.detail;
+                renderTileUpdater.updateFeatureStyle(feature, layer);
             },
 
             'styleChange': (ev) => {
@@ -217,7 +217,7 @@ abstract class Display {
             layer._initZoom(this.zoom);
             displayLayer.initStyle();
             displayLayer.setBackgroundColor(layer.getRuntimeStyle().backgroundColor);
-            this.buckets.tiles.forEach((tile) => {
+            this.displayTileCache.forEach((tile) => {
                 tile.cancelTasks(layer);
                 tile.clear(displayLayer.index);
             });
@@ -242,7 +242,7 @@ abstract class Display {
         const layers = display.layers;
         if (layers.add(layer, index)) {
             const dLayer = layers.get(layer);
-            display.buckets.forEach((dTile) => {
+            display.displayTileCache.forEach((dTile) => {
                 dTile.addLayer(index);
             });
             toggleLayerEventListener('add', layer, display.listeners);
@@ -276,7 +276,7 @@ abstract class Display {
 
         if (index !== -1) {
             this.pendingLayerStyles.delete(dLayer);
-            display.buckets.forEach((dTile) => {
+            display.displayTileCache.forEach((dTile) => {
                 dTile.cancelTasks(<TileLayer>layer);
                 dTile.removeLayer(index);
             });
@@ -294,14 +294,14 @@ abstract class Display {
         return index;
     }
 
-    getBucket(quadkey: string, createIfNotExists?: boolean): BasicTile {
+    getDisplayTile(quadkey: string, createIfNotExists?: boolean): BasicTile {
         const display = this;
         let bucket;
 
         if (createIfNotExists) {
-            bucket = display.buckets.create(quadkey, <any[]><unknown>display.layers);
+            bucket = display.displayTileCache.create(quadkey, <any[]><unknown>display.layers);
         } else {
-            bucket = display.buckets.get(quadkey);
+            bucket = display.displayTileCache.get(quadkey);
         }
         return bucket;
     }
@@ -314,7 +314,7 @@ abstract class Display {
         if (displayTile) {
             dirty = true;
         } else {
-            displayTile = display.getBucket(tile.quadkey, CREATE_IF_NOT_EXISTS);
+            displayTile = display.getDisplayTile(tile.quadkey, CREATE_IF_NOT_EXISTS);
         }
 
         if (index == UNDEF) {
@@ -538,7 +538,7 @@ abstract class Display {
 
 
     getScreenTile(quadkey: string, layer?: Layer): DisplayTile {
-        return this.tiles.find((tile) => tile.quadkey == quadkey);
+        return this.viewportTiles.find((tile) => tile.quadkey == quadkey);
     }
 
     // USED BY FEATUREMODIFIER
@@ -573,7 +573,7 @@ abstract class Display {
     }
 
     cancel(quadkey: string, layer?: TileLayer) {
-        const dTile = this.buckets.get(quadkey, true/* SKIP TRACK */);
+        const dTile = this.displayTileCache.get(quadkey, true/* SKIP TRACK */);
         if (dTile) {
             dTile.cancelTasks(layer);
         }
@@ -592,8 +592,8 @@ abstract class Display {
     private initVpTiles(gridTiles: GridTile[], zoomLevel: number, _gridTileSize?: number) {
         const display = this;
         const layers = this.layers;
-        const prevVPTiles = display.tiles || [];
-        const vpTiles = display.tiles = [];
+        const prevVPTiles = display.viewportTiles || [];
+        const vpTiles = display.viewportTiles = [];
         const center = {x: display.w / 2, y: display.h / 2};
         const pitchExceedsLODThreshold = this.useLODTiles();
 
@@ -684,7 +684,7 @@ abstract class Display {
 
                 for (let gridTile of tiles) {
                     const {quadkey, worldTileSize} = gridTile;
-                    const displayTile = display.getBucket(quadkey, CREATE_IF_NOT_EXISTS);
+                    const displayTile = display.getDisplayTile(quadkey, CREATE_IF_NOT_EXISTS);
                     const tileZoomScale = worldTileSize / gridTileSize;
 
                     gridTile.scale = tileZoomScale;
@@ -936,7 +936,7 @@ abstract class Display {
 
     clearLayer(layer: TileLayer) {
         const index = this.getLayers().indexOf(layer);
-        this.buckets.forEach((dTile) => {
+        this.displayTileCache.forEach((dTile) => {
             dTile.preview(index, false);
             dTile.ready(index, false);
         });

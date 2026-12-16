@@ -118,7 +118,7 @@ describe('Lazy uniform compilation', () => {
         const readBuckets = vi.fn(() => {
             throw new Error('Zoom must not visit cached tiles');
         });
-        Object.defineProperty(display, 'buckets', {get: readBuckets});
+        Object.defineProperty(display, 'displayTileCache', {get: readBuckets});
         display.zoom = 4;
         display.render = {uniformZoomBucket: 160};
         display.setZoom(4);

@@ -63,7 +63,7 @@ class CanvasRenderer implements BasicRender {
     private ts: number;
     private ctx: CanvasRenderingContext2D;
     private canvas: HTMLCanvasElement;
-    private buckets: any;
+    private displayTileCache: any;
 
     drawGrid(x: number, y: number, quadkey: string) {
         let dbgMsg: string = quadkey + '  L' + quadkey.length;
@@ -123,8 +123,8 @@ class CanvasRenderer implements BasicRender {
         this.canvas = canvas;
     }
 
-    setBuckets(buckets) {
-        this.buckets = buckets;
+    setDisplayTileCache(displayTileCache) {
+        this.displayTileCache = displayTileCache;
     }
 
     beginFrame() {
@@ -132,7 +132,7 @@ class CanvasRenderer implements BasicRender {
     }
 
     setBackgroundColor(color: string) {
-        this.buckets.bgColor(color);
+        this.displayTileCache.bgColor(color);
     }
 
     grid(show: boolean) {
@@ -182,7 +182,7 @@ class CanvasRenderer implements BasicRender {
 
         for (let p = 0, pLen = previewData.length; p < pLen; p++) {
             let preview = previewData[p];
-            let previewTile = this.buckets.get(preview[0], true /* SKIP_TRACK */);
+            let previewTile = this.displayTileCache.get(preview[0], true /* SKIP_TRACK */);
             let imgData;
 
             if (previewTile && (imgData = previewTile.getData(layerIndex))) {

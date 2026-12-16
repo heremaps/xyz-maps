@@ -78,11 +78,11 @@ const CLUSTER_EXCLUSIVE_TIME_MS = 4;
 class CanvasDisplay extends BasicDisplay {
     static zoomBehavior: 'fixed' | 'float' = 'fixed';
 
-    buckets: DisplayTilePool;
+    displayTileCache: DisplayTilePool;
     render: CanvasRenderer;
     private cluster: LayerClusterer;
 
-    tiles: (DisplayTile & { lrTs?: number })[];
+    declare viewportTiles: (DisplayTile & { lrTs?: number })[];
 
     constructor(mapEl, tileSize, devicePixelRatio, renderOptions?: {}) {
         tileSize = tileSize || DEFAULT_TILE_SIZE;
@@ -95,11 +95,9 @@ class CanvasDisplay extends BasicDisplay {
 
         const DISPLAY_TILE_CACHE_SIZE = DISPLAY_CFG_PR[devicePixelRatio][0];
 
-        const buckets = new DisplayTilePool(DISPLAY_TILE_CACHE_SIZE, tileSize * devicePixelRatio);
-
-        tileRenderer.setBuckets(buckets);
-
-        super(mapEl, tileSize, devicePixelRatio, buckets, tileRenderer, PREVIEW_LOOK_AHEAD_LEVELS);
+        const displayTileCache = new DisplayTilePool(DISPLAY_TILE_CACHE_SIZE, tileSize * devicePixelRatio);
+        tileRenderer.setDisplayTileCache(displayTileCache);
+        super(mapEl, tileSize, devicePixelRatio, displayTileCache, tileRenderer, PREVIEW_LOOK_AHEAD_LEVELS);
 
         this.cluster = new LayerClusterer(TaskManager.getInstance(), CLUSTER_EXCLUSIVE_TIME_MS);
 
@@ -158,7 +156,7 @@ class CanvasDisplay extends BasicDisplay {
 
     protected viewport(dirty?: boolean) {
         const display = this;
-        const tiles = display.tiles;
+        const tiles = display.viewportTiles;
         const render = display.render;
         const layers = display.layers;
         const layerCount = layers.length;
@@ -224,7 +222,7 @@ class CanvasDisplay extends BasicDisplay {
 
     destroy() {
         super.destroy();
-        this.buckets.clear();
+        this.displayTileCache.clear();
     }
 
 
@@ -244,13 +242,13 @@ class CanvasDisplay extends BasicDisplay {
             tiles = deviceSetup[0];
         }
 
-        display.buckets.setMaxSize(tiles);
+        display.displayTileCache.setMaxSize(tiles);
 
         if (ctxLength < deviceSetup[2]) {
             ctxLength = deviceSetup[2];
         }
 
-        display.buckets.ctxCache.max = ctxLength;
+        display.displayTileCache.ctxCache.max = ctxLength;
     }
 
     update(dirty ?: boolean) {

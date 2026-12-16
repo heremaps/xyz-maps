@@ -104,7 +104,7 @@ class WebGlDisplay extends BasicDisplay {
     private name: string = 'gl-test';
 
     render: GLRender;
-    buckets: GLBucket;
+    displayTileCache: GLBucket;
     private readonly featureBufferBuilder: FeatureBufferBuilder;
     private readonly collision: CollisionHandler;
     private rayCaster: Raycaster;
@@ -166,14 +166,14 @@ class WebGlDisplay extends BasicDisplay {
         const {render} = display;
 
         if (display.dpr < 2) {
-            display.buckets.setMaxSize(display.buckets.getMaxSize() * 2);
+            display.displayTileCache.setMaxSize(display.displayTileCache.getMaxSize() * 2);
         }
 
         display.terrainCache = new HeightMapTileCache();
 
         this.collision = new CollisionHandler(display);
 
-        display.buckets.onDrop = function(buffers, index) {
+        display.displayTileCache.onDrop = function(buffers, index) {
             const {quadkey, layers} = this;
             display.collision.clearTile(quadkey, layers[index]);
             // debugger;
@@ -208,7 +208,7 @@ class WebGlDisplay extends BasicDisplay {
     private refreshTile(quadkey: string, layerId: string) {
         const dLayer = this.layers.get(layerId);
         if (dLayer) {
-            const dTile = this.buckets.get(quadkey, true /* SKIP TRACK */);
+            const dTile = this.displayTileCache.get(quadkey, true /* SKIP TRACK */);
             if (dTile) {
                 const layer = <TileLayer>dLayer.layer;
                 const {index} = dLayer;
@@ -599,7 +599,7 @@ class WebGlDisplay extends BasicDisplay {
         maxZIndex: number,
         needsTerrainOcclusion: boolean
     } {
-        const {buckets} = this;
+        const {displayTileCache} = this;
         let tileBuffers: RenderData[] = [];
         let previewTiles: {
             [qk: string]: number[][]
@@ -659,7 +659,7 @@ class WebGlDisplay extends BasicDisplay {
 
                                 // retrieve preview buffers early so we can inspect
                                 // renderUsage before deciding whether to deduplicate.
-                                let previewTile = <GLTile>buckets.get(previewQuadkey, true /* SKIP TRACK */);
+                                let previewTile = <GLTile>displayTileCache.get(previewQuadkey, true /* SKIP TRACK */);
                                 let previewBuffers = previewTile?.getData(layerIndex);
 
                                 // create per-screen-tile items only for layers with TERRAIN_PREPASS buffers.
@@ -1032,7 +1032,7 @@ class WebGlDisplay extends BasicDisplay {
         }
 
         if (render.tileGrid) {
-            for (let screenTile of display.tiles) {
+            for (let screenTile of display.viewportTiles) {
                 for (let layer of display.layers) {
                     if (!layer.skipDbgGrid && layer.tiles.indexOf(screenTile) !== -1) {
                         render.drawGrid(screenTile.x, screenTile.y, <GLTile>screenTile.tile, screenTile.worldTileSize);
@@ -1047,7 +1047,7 @@ class WebGlDisplay extends BasicDisplay {
     }
 
     private updateCollisions() {
-        this.collision.update(this.tiles,
+        this.collision.update(this.viewportTiles,
             // make sure display will refresh in case of cd toggles visibility
             () => this.update()
         );
@@ -1055,7 +1055,7 @@ class WebGlDisplay extends BasicDisplay {
 
     destroy() {
         this.terrainFBOPlanner.destroy();
-        this.buckets.forEach((tile: GLTile) => {
+        this.displayTileCache.forEach((tile: GLTile) => {
             for (let i = 0; i < tile.data.length; i++) tile.clear(i);
         });
         this.featureBufferBuilder.destroy();

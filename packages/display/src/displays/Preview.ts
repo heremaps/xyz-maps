@@ -165,7 +165,7 @@ class TilePreviewCreator {
 
 
     private hasData(quadkey: string, index: number) {
-        const subTile = this.display.buckets.get(quadkey, true /* SKIP_TRACK */);
+        const subTile = this.display.displayTileCache.get(quadkey, true /* SKIP_TRACK */);
 
         if (subTile) {
             return subTile.ready(index) && subTile.getData(index);
