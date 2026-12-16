@@ -81,6 +81,6 @@ controls.addEventListener('input', (event) => {
         }
     }
     syncControls();
-    terrain.getRuntimeStyle().setFog(getFog());
-    map.refresh();
+    style.fog = getFog();
+    terrain.setStyle(style);
 });

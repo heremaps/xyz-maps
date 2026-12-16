@@ -71,6 +71,7 @@ abstract class Display {
     private previewer: Preview;
     private ti: number; // tile index
     private renderFrameId: number = null;
+    private readonly pendingLayerStyles = new Set<Layer>();
     protected viewChange: boolean;
     protected sx: number; // grid/screen offset x (includes scale offset)
     protected sy: number; // grid/screen offset y (includes scale offset)
@@ -185,19 +186,34 @@ abstract class Display {
             },
 
             'styleChange': (ev) => {
-                const {layer, style} = ev.detail;
-                // const index = display.layers.indexOf(layer);
-                const displayLayer = display.layers.get(layer);
-                const {index} = displayLayer;
-                displayLayer.initStyle();
-                displayLayer.setBackgroundColor((style as RuntimeLayerStyle).backgroundColor);
-                display.buckets.tiles.forEach((t) => t.clear(index));
-                display.onLayerStyleChange(displayLayer);
+                const layer = display.layers.get(ev.detail.layer);
+                if (layer) {
+                    display.pendingLayerStyles.add(layer);
+                    display.update();
+                }
             }
         };
     }
 
-    protected onLayerStyleChange(_layer: Layer) {}
+    protected onLayerStyleChange(_layer: Layer) {
+    }
+
+    private applyPendingLayerStyles() {
+        if (!this.pendingLayerStyles.size) return;
+
+        for (const displayLayer of this.pendingLayerStyles) {
+            const layer = displayLayer.layer as TileLayer;
+            layer._initZoom(this.zoom);
+            displayLayer.initStyle();
+            displayLayer.setBackgroundColor(layer.getRuntimeStyle().backgroundColor);
+            this.buckets.tiles.forEach((tile) => {
+                tile.cancelTasks(layer);
+                tile.clear(displayLayer.index);
+            });
+            this.onLayerStyleChange(displayLayer);
+        }
+        this.pendingLayerStyles.clear();
+    }
 
     static getPixelRatio(dpr: string | number | any) {
         dpr = dpr == 'auto'
@@ -245,6 +261,7 @@ abstract class Display {
         const index = layers.indexOf(layer);
 
         if (index !== -1) {
+            this.pendingLayerStyles.delete(dLayer);
             display.buckets.forEach((dTile) => {
                 dTile.cancelTasks(<TileLayer>layer);
                 dTile.removeLayer(index);
@@ -496,7 +513,11 @@ abstract class Display {
         const cpyCanvas = <HTMLCanvasElement>document.createElement('Canvas');
         cpyCanvas.width = w;
         cpyCanvas.height = h;
-        this.viewport();
+        if (this.renderFrameId !== null) {
+            this.flushPendingRender();
+        } else {
+            this.viewport();
+        }
         cpyCanvas.getContext('2d').drawImage(canvas, dx, dy, w, h, 0, 0, w, h);
         return cpyCanvas;
     }
@@ -718,11 +739,10 @@ abstract class Display {
         screenOffsetY: number,
         isTerrainElevationRetry: boolean = false
     ) {
-        const centerWorldPixel = this.centerWorld;
-
         this.setZoom(zoomLevel);
+        this.applyPendingLayerStyles();
 
-        this.viewChange = true;
+        const centerWorldPixel = this.centerWorld;
         this.tileGridZoom = tileGridZoom;
         this.sx = screenOffsetX;
         this.sy = screenOffsetY;
@@ -813,18 +833,26 @@ abstract class Display {
         display.dirty ||= dirty;
 
         if (display.renderFrameId === null) {
-            display.renderFrameId = requestAnimationFrame(() => {
-                display.renderFrameId = null;
-                display.viewport();
-            });
+            display.renderFrameId = requestAnimationFrame(display.renderFrame);
         }
     }
+
+    private readonly renderFrame = () => {
+        try {
+            if (this.pendingLayerStyles.size) {
+                // Keep the frame scheduled while rebuilding so updateGrid does not queue another frame.
+                this.updateGrid(this.tileGridZoom, this.zoom, this.sx, this.sy);
+            }
+        } finally {
+            this.renderFrameId = null;
+        }
+        this.viewport();
+    };
 
     protected flushPendingRender() {
         if (this.renderFrameId !== null) {
             cancelAnimationFrame(this.renderFrameId);
-            this.renderFrameId = null;
-            this.viewport();
+            this.renderFrame();
         }
     }
 
@@ -853,6 +881,7 @@ abstract class Display {
         groundResolution?: number,
         worldSizePixel?: number
     ) {
+        this.viewChange = true;
         this.centerWorld = centerWorld;
         this.setTransform(scale, rotZ, rotX);
     }
@@ -868,6 +897,7 @@ abstract class Display {
     }
 
     destroy() {
+        this.pendingLayerStyles.clear();
         if (this.renderFrameId !== null) {
             cancelAnimationFrame(this.renderFrameId);
             this.renderFrameId = null;

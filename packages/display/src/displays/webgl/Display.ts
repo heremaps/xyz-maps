@@ -280,7 +280,6 @@ class WebGlDisplay extends BasicDisplay {
     protected override onLayerStyleChange(layer: Layer) {
         if (layer === this.layers[0]) {
             this.updateEnvironmentStyle();
-            this.update(true);
         }
     }
 

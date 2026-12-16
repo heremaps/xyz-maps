@@ -753,7 +753,8 @@ export class TileLayer extends Layer {
 
 
     /**
-     * Set layer with given style.
+     * Set the layer style. Attached maps apply it when they next render.
+     * No manual refresh is needed.
      *
      * @param layerStyle - the layerStyle
      * @param keepCustom - keep and reuse custom set feature styles that have been set via {@link TileLayer.setStyleGroup}

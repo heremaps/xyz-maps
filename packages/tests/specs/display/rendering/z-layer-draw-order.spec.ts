@@ -21,7 +21,7 @@ import {waitForViewportReady} from 'displayUtils';
 import {expectCanvasPixelColor, prepare} from 'utils';
 import {Map} from '@here/xyz-maps-display';
 import dataset from './z-layer-draw-order.json';
-import {describe, beforeAll, afterAll, it} from 'vitest';
+import {describe, beforeAll, afterAll, it, expect, vi} from 'vitest';
 
 describe('Z layer draw order', () => {
     let layer1;
@@ -230,5 +230,29 @@ describe('Z layer draw order', () => {
         }]);
 
         await expectCanvasPixelColor(mapContainer, {x: 405, y: 282}, '#00ff00');
+    });
+
+    it('rebuilds features in multiple restyled layers in one grid update', async () => {
+        const circleStyle = (fill: string) => ({
+            styleGroups: {point: [{type: 'Circle', zIndex: 0, radius: 5, fill}]},
+            assign: () => 'point'
+        });
+        const updateGrid = vi.spyOn(display._display, 'updateGrid');
+
+        try {
+            layer1.setStyle(circleStyle('#0000ff'));
+            layer2.setStyle(circleStyle('#ff00ff'));
+            layer1.setStyle(circleStyle('#00ffff'));
+            expect(updateGrid).not.toHaveBeenCalled();
+
+            await expectCanvasPixelColor(
+                mapContainer,
+                [feature1, feature3].map(({geometry: {coordinates: [lon, lat]}}) => display.geoToPixel(lon, lat)),
+                ['#00ffff', '#ff00ff']
+            );
+            expect(updateGrid).toHaveBeenCalledTimes(1);
+        } finally {
+            updateGrid.mockRestore();
+        }
     });
 });

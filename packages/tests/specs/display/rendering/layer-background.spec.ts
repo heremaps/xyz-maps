@@ -21,7 +21,7 @@ import {waitForViewportReady} from 'displayUtils';
 import {expectCanvasPixelColor, prepare} from 'utils';
 import {Map} from '@here/xyz-maps-display';
 import dataset from './layer-background.json';
-import {describe, beforeAll, afterAll, it, expect} from 'vitest';
+import {describe, beforeAll, afterAll, it, expect, vi} from 'vitest';
 
 describe('Layer background', function() {
     let display;
@@ -126,18 +126,23 @@ describe('Layer background', function() {
         display.setBackgroundColor(globalBackgroundcolor);
     });
 
-    it('change layers background color', async () => {
+    it('apply the last of multiple style changes without a manual refresh', async () => {
         let layer = display.getLayers(0);
         let style = layer.getStyle();
+        const updateGrid = vi.spyOn(display._display, 'updateGrid');
 
-        style.backgroundColor = '#00ff00';
-
-        await waitForViewportReady(display, () => {
+        try {
+            style.backgroundColor = '#0000ff';
             layer.setStyle(style);
-            display.refresh();
-        });
+            style.backgroundColor = '#00ff00';
+            layer.setStyle(style);
+            expect(updateGrid).not.toHaveBeenCalled();
 
-        await expectCanvasPixelColor(mapContainer, {x: 400, y: 300}, '#00ff00');
+            await expectCanvasPixelColor(mapContainer, {x: 400, y: 300}, '#00ff00');
+            expect(updateGrid).toHaveBeenCalledTimes(1);
+        } finally {
+            updateGrid.mockRestore();
+        }
     });
 
     it('use current global background after removing layer background', async () => {
@@ -145,10 +150,7 @@ describe('Layer background', function() {
         let style = layer.getStyle();
         delete style.backgroundColor;
 
-        await waitForViewportReady(display, () => {
-            layer.setStyle(style);
-            display.refresh();
-        });
+        layer.setStyle(style);
 
         await expectCanvasPixelColor(mapContainer, {x: 400, y: 300}, globalBackgroundcolor);
 
