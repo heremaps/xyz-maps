@@ -68,7 +68,8 @@ class RenderTileUpdater {
         }
     }
 
-    invalidateLayerTiles(layer: TileLayer, clearedQuadkeys: string[] = []): void {
+    invalidateLayerTiles(layer: TileLayer, clearedQuadkeys: string[] | null): void {
+        clearedQuadkeys ??= [];
         const display = this.display;
         const index = display.layers.indexOf(layer);
 
