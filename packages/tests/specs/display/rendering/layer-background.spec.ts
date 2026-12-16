@@ -160,6 +160,20 @@ describe('Layer background', function() {
         display.setBackgroundColor(globalBackgroundcolor);
     });
 
+    it('updates and clears the layer background without rebuilding tiles', async () => {
+        const layer = display.getLayers(0);
+        const getTile = vi.spyOn(layer, 'getTile');
+        try {
+            layer.updateStyle({backgroundColor: '#0000ff'});
+            await expectCanvasPixelColor(mapContainer, {x: 400, y: 300}, '#0000ff');
+            layer.updateStyle({backgroundColor: undefined});
+            await expectCanvasPixelColor(mapContainer, {x: 400, y: 300}, globalBackgroundcolor);
+            expect(getTile).not.toHaveBeenCalled();
+        } finally {
+            getTile.mockRestore();
+        }
+    });
+
     it('remove Layer and validate global background color is set', async () => {
         display.removeLayer(display.getLayers(0));
 

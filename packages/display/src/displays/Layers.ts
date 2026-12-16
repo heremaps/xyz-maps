@@ -314,7 +314,7 @@ class Layers extends Array<Layer> {
      * @hidden
      * @internal
      */
-    private invalidateTerrainColor(): void {
+    invalidateTerrainColor(): void {
         this._terrainColor.zoom = null;
     }
 

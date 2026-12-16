@@ -81,6 +81,5 @@ controls.addEventListener('input', (event) => {
         }
     }
     syncControls();
-    style.fog = getFog();
-    terrain.setStyle(style);
+    terrain.updateStyle({fog: getFog()});
 });

@@ -753,7 +753,9 @@ export class TileLayer extends Layer {
 
 
     /**
-     * Set the layer style. Attached maps apply it when they next render.
+     * Replaces the entire layer style and rebuilds its tile render buffers.
+     * Tiles may briefly flicker while their buffers are rebuilt. For changes limited to
+     * fog, lights, sky color, or background color, use {@link updateStyle} instead.
      * No manual refresh is needed.
      *
      * @param layerStyle - the layerStyle
@@ -773,6 +775,35 @@ export class TileLayer extends Layer {
 
         this.dispatchEvent(STYLE_CHANGE_EVENT, {style: layerStyle});
     };
+
+    /**
+     * Updates fog, lights, sky color, or background color without rebuilding tile
+     * render buffers. Prefer this method for these properties to avoid the brief
+     * flicker that can occur when {@link setStyle} replaces the entire style.
+     *
+     * Omitted properties are unchanged. Pass `undefined` to clear a property.
+     * `lights` replaces all light groups. Only the bottom layer controls fog and sky color.
+     */
+    updateStyle(patch: Pick<LayerStyle, 'fog' | 'lights' | 'backgroundColor' | 'skyColor'>): void {
+        const runtime = this._runtimeStyle;
+        const style = runtime.getLayerStyle();
+        if ('fog' in patch) {
+            runtime.setFog(patch.fog);
+            style.fog = runtime.fog;
+        }
+        if ('lights' in patch) {
+            runtime.setLights(patch.lights);
+            if (style !== runtime) style.lights = patch.lights;
+        }
+        if ('backgroundColor' in patch) {
+            runtime.setBgColor(patch.backgroundColor);
+            if (style !== runtime) style.backgroundColor = patch.backgroundColor;
+        }
+        if ('skyColor' in patch) {
+            runtime.skyColor = style.skyColor = patch.skyColor;
+        }
+        this.dispatchEvent(STYLE_CHANGE_EVENT, {style: runtime, patch});
+    }
 
 
     /**

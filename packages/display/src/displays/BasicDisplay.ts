@@ -186,16 +186,27 @@ abstract class Display {
             },
 
             'styleChange': (ev) => {
-                const layer = display.layers.get(ev.detail.layer);
-                if (layer) {
-                    display.pendingLayerStyles.add(layer);
+                const {layer, patch, style} = ev.detail;
+                const displayLayer = display.layers.get(layer);
+                if (displayLayer) {
+                    if (!patch) {
+                        display.pendingLayerStyles.add(displayLayer);
+                    } else {
+                        if ('backgroundColor' in patch) {
+                            displayLayer.setBackgroundColor(style.backgroundColor);
+                            display.layers.invalidateTerrainColor();
+                        }
+                        if ('skyColor' in patch) {
+                            display.updateSkyStyle(displayLayer);
+                        }
+                    }
                     display.update();
                 }
             }
         };
     }
 
-    protected onLayerStyleChange(_layer: Layer) {
+    protected updateSkyStyle(_layer: Layer) {
     }
 
     private applyPendingLayerStyles(reloadTiles = false) {
@@ -210,7 +221,7 @@ abstract class Display {
                 tile.cancelTasks(layer);
                 tile.clear(displayLayer.index);
             });
-            this.onLayerStyleChange(displayLayer);
+            this.updateSkyStyle(displayLayer);
             if (reloadTiles) {
                 this.reloadVisibleTiles(layer, displayLayer);
             }

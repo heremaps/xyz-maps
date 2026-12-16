@@ -26,9 +26,8 @@ import {
     StyleGroupMap,
     StyleValueFunction
 } from '../styles/LayerStyle';
-import {Expression, ExpressionMode, ExpressionParser, Color as Colors} from '@here/xyz-maps-common';
+import {Expression, ExpressionMode, ExpressionParser} from '@here/xyz-maps-common';
 import {TileLayer} from '../layers/TileLayer';
-import {LinearGradient} from './HeatmapStyle';
 
 const isTypedArray = (() => {
     const TypedArray = Object.getPrototypeOf(Uint8Array);
@@ -132,7 +131,7 @@ export class RuntimeLayerStyle implements LayerStyle {
      * skyColor
      * @hidden
      */
-    skyColor: Colors.Color | LinearGradient;
+    skyColor?: LayerStyle['skyColor'];
 
     altitude: boolean;
 
