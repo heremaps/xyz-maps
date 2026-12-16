@@ -232,7 +232,7 @@ describe('Z layer draw order', () => {
         await expectCanvasPixelColor(mapContainer, {x: 405, y: 282}, '#00ff00');
     });
 
-    it('rebuilds features in multiple restyled layers in one grid update', async () => {
+    it('rebuilds features in multiple restyled layers without a grid update', async () => {
         const circleStyle = (fill: string) => ({
             styleGroups: {point: [{type: 'Circle', zIndex: 0, radius: 5, fill}]},
             assign: () => 'point'
@@ -250,7 +250,7 @@ describe('Z layer draw order', () => {
                 [feature1, feature3].map(({geometry: {coordinates: [lon, lat]}}) => display.geoToPixel(lon, lat)),
                 ['#00ffff', '#ff00ff']
             );
-            expect(updateGrid).toHaveBeenCalledTimes(1);
+            expect(updateGrid).not.toHaveBeenCalled();
         } finally {
             updateGrid.mockRestore();
         }

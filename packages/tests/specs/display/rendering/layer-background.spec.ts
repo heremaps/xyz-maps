@@ -139,7 +139,7 @@ describe('Layer background', function() {
             expect(updateGrid).not.toHaveBeenCalled();
 
             await expectCanvasPixelColor(mapContainer, {x: 400, y: 300}, '#00ff00');
-            expect(updateGrid).toHaveBeenCalledTimes(1);
+            expect(updateGrid).not.toHaveBeenCalled();
         } finally {
             updateGrid.mockRestore();
         }

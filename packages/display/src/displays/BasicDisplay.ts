@@ -198,7 +198,7 @@ abstract class Display {
     protected onLayerStyleChange(_layer: Layer) {
     }
 
-    private applyPendingLayerStyles() {
+    private applyPendingLayerStyles(reloadTiles = false) {
         if (!this.pendingLayerStyles.size) return;
 
         for (const displayLayer of this.pendingLayerStyles) {
@@ -211,6 +211,9 @@ abstract class Display {
                 tile.clear(displayLayer.index);
             });
             this.onLayerStyleChange(displayLayer);
+            if (reloadTiles) {
+                this.reloadVisibleTiles(layer, displayLayer);
+            }
         }
         this.pendingLayerStyles.clear();
     }
@@ -666,7 +669,7 @@ abstract class Display {
                 }
 
                 // load tiles in order of distance to the center of the screen
-                tiles.sort((a, b) => Math.hypot(a.x - center.x, a.y - center.y) - Math.hypot(b.x - center.y, b.y - center.y));
+                tiles.sort((a, b) => Math.hypot(a.x - center.x, a.y - center.y) - Math.hypot(b.x - center.x, b.y - center.y));
 
                 for (let gridTile of tiles) {
                     const {quadkey, worldTileSize} = gridTile;
@@ -685,8 +688,7 @@ abstract class Display {
                         vpTiles.push(gridTile);
                         displayTile.i = ++this.ti;
                     }
-                    display.initTile(displayTile, dLayer);
-                    layer.getTile(quadkey, dLayer.handleTile);
+                    display.requestVisibleTile(layer, dLayer, quadkey, displayTile);
                 }
 
                 this.freeStaleTilesLayer(screenTiles, prevVPTiles, dLayer);
@@ -812,6 +814,19 @@ abstract class Display {
         }
     }
 
+    private reloadVisibleTiles(layer: TileLayer, displayLayer: Layer) {
+        if (!displayLayer.visible) return;
+
+        for (const {quadkey, tile} of displayLayer.tiles) {
+            this.requestVisibleTile(layer, displayLayer, quadkey, tile);
+        }
+    }
+
+    private requestVisibleTile(layer: TileLayer, displayLayer: Layer, quadkey: string, tile: BasicTile) {
+        this.initTile(tile, displayLayer);
+        layer.getTile(quadkey, displayLayer.handleTile);
+    }
+
     private initTile(displayTile: BasicTile, dLayer: Layer) {
         const index = dLayer.index;
         const display = this;
@@ -840,8 +855,8 @@ abstract class Display {
     private readonly renderFrame = () => {
         try {
             if (this.pendingLayerStyles.size) {
-                // Keep the frame scheduled while rebuilding so updateGrid does not queue another frame.
-                this.updateGrid(this.tileGridZoom, this.zoom, this.sx, this.sy);
+                this.applyPendingLayerStyles(true);
+                this.dirty = true;
             }
         } finally {
             this.renderFrameId = null;
