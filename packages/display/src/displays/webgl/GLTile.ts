@@ -22,7 +22,7 @@ import BasicTile from '../BasicTile';
 import {TileLayer} from '@here/xyz-maps-core';
 import {GeometryBuffer} from './buffer/GeometryBuffer';
 import {Layers} from '../Layers';
-import Bucket from './Bucket';
+import WebGLDisplayTileCache from './WebGLDisplayTileCache';
 
 
 let UNDEF;
@@ -34,9 +34,9 @@ class GLTile extends BasicTile {
     data: GeometryBuffer[][] = [];
 
     private onDrop: DropHandler;
-    protected pool: Bucket;
+    protected pool: WebGLDisplayTileCache;
 
-    constructor(pool: Bucket, quadkey: string, layers: Layers, onDrop?: DropHandler) {
+    constructor(pool: WebGLDisplayTileCache, quadkey: string, layers: Layers, onDrop?: DropHandler) {
         super(pool);
         this.onDrop = onDrop;
         this.init(quadkey, layers);

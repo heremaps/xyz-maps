@@ -21,6 +21,7 @@ import Painter from './Painter';
 import {TaskManager} from '@here/xyz-maps-common';
 import BasicRender from '../BasicRender';
 import CanvasTile from './CanvasTile';
+import type CanvasDisplayTileCache from './CanvasDisplayTileCache';
 
 const RENDER_TILE_SIZE = 256;
 const exclusiveTimeMS = 4;
@@ -63,7 +64,7 @@ class CanvasRenderer implements BasicRender {
     private ts: number;
     private ctx: CanvasRenderingContext2D;
     private canvas: HTMLCanvasElement;
-    private displayTileCache: any;
+    private displayTileCache: CanvasDisplayTileCache;
 
     drawGrid(x: number, y: number, quadkey: string) {
         let dbgMsg: string = quadkey + '  L' + quadkey.length;
@@ -123,7 +124,7 @@ class CanvasRenderer implements BasicRender {
         this.canvas = canvas;
     }
 
-    setDisplayTileCache(displayTileCache) {
+    setDisplayTileCache(displayTileCache: CanvasDisplayTileCache) {
         this.displayTileCache = displayTileCache;
     }
 
@@ -182,7 +183,7 @@ class CanvasRenderer implements BasicRender {
 
         for (let p = 0, pLen = previewData.length; p < pLen; p++) {
             let preview = previewData[p];
-            let previewTile = this.displayTileCache.get(preview[0], true /* SKIP_TRACK */);
+            let previewTile = this.displayTileCache.peek(preview[0]);
             let imgData;
 
             if (previewTile && (imgData = previewTile.getData(layerIndex))) {

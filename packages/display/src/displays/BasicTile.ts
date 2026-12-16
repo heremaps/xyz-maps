@@ -20,8 +20,7 @@
 import {Task} from '@here/xyz-maps-common';
 import {TileLayer} from '@here/xyz-maps-core';
 import {Layers} from './Layers';
-import BasicBucket from './BasicBucket';
-import basicBucket from './BasicBucket';
+import DisplayTileCache from './DisplayTileCache';
 import {TilePreviewInfo} from './Preview';
 
 let UNDEF;
@@ -43,13 +42,13 @@ abstract class BasicTile {
     i: number; // tile index of current viewport. 1-n
     private r: boolean[] = [];
     private p: PreviewData[] | false[] = [];
-    protected pool: BasicBucket;
+    protected pool: DisplayTileCache;
 
     abstract clear(index: number)
 
     abstract getData(index: number): any;
 
-    constructor(pool: basicBucket) {
+    constructor(pool: DisplayTileCache) {
         this.pool = pool;
     }
 

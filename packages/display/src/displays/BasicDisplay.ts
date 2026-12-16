@@ -24,7 +24,7 @@ import {Layers, Layer} from './Layers';
 import RenderTileUpdater from './RenderTileUpdater';
 import BasicRender from './BasicRender';
 import BasicTile from './BasicTile';
-import BasicBucket from './BasicBucket';
+import DisplayTileCache from './DisplayTileCache';
 import Preview from './Preview';
 import Grid, {GridTile, type ViewportTile} from '../Grid';
 import {parseColor} from './styleTools';
@@ -93,7 +93,7 @@ abstract class Display {
     rx: number;
     rz: number;
     render: BasicRender;
-    displayTileCache: BasicBucket;
+    displayTileCache: DisplayTileCache;
     listeners: { [event: string]: (a1?, a2?) => void };
     viewportTiles: DisplayTile[];
     protected grid: Grid;
@@ -131,7 +131,7 @@ abstract class Display {
         return 0.6981317007977318; // 40 deg
     }
 
-    constructor(mapEl: HTMLElement, tileSize: number, dpr: string | number, bucketPool, tileRenderer: BasicRender, previewLookAhead: number | [number, number]) {
+    constructor(mapEl: HTMLElement, tileSize: number, dpr: string | number, displayTileCache: DisplayTileCache, tileRenderer: BasicRender, previewLookAhead: number | [number, number]) {
         const display = this;
         const w = getElDimension(mapEl, 'width');
         const h = getElDimension(mapEl, 'height');
@@ -143,7 +143,7 @@ abstract class Display {
         display.render = tileRenderer;
         // tileRenderer.mapContext = this.mapContext;
         display.tileSize = tileSize;
-        display.displayTileCache = bucketPool;
+        display.displayTileCache = displayTileCache;
         display.layers = new Layers();
         display.w = w;
         display.h = h;
@@ -573,7 +573,7 @@ abstract class Display {
     }
 
     cancel(quadkey: string, layer?: TileLayer) {
-        const dTile = this.displayTileCache.get(quadkey, true/* SKIP TRACK */);
+        const dTile = this.displayTileCache.peek(quadkey);
         if (dTile) {
             dTile.cancelTasks(layer);
         }

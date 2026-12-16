@@ -18,7 +18,7 @@
  */
 
 import Renderer from './Canvas';
-import DisplayTilePool from './CanvasTileBucket';
+import CanvasDisplayTileCache from './CanvasDisplayTileCache';
 import BasicDisplay, {DisplayTile} from '../BasicDisplay';
 import {TileLayer} from '@here/xyz-maps-core';
 import CanvasTile from './CanvasTile';
@@ -78,7 +78,7 @@ const CLUSTER_EXCLUSIVE_TIME_MS = 4;
 class CanvasDisplay extends BasicDisplay {
     static zoomBehavior: 'fixed' | 'float' = 'fixed';
 
-    displayTileCache: DisplayTilePool;
+    declare displayTileCache: CanvasDisplayTileCache;
     render: CanvasRenderer;
     private cluster: LayerClusterer;
 
@@ -95,7 +95,7 @@ class CanvasDisplay extends BasicDisplay {
 
         const DISPLAY_TILE_CACHE_SIZE = DISPLAY_CFG_PR[devicePixelRatio][0];
 
-        const displayTileCache = new DisplayTilePool(DISPLAY_TILE_CACHE_SIZE, tileSize * devicePixelRatio);
+        const displayTileCache = new CanvasDisplayTileCache(DISPLAY_TILE_CACHE_SIZE, tileSize * devicePixelRatio);
         tileRenderer.setDisplayTileCache(displayTileCache);
         super(mapEl, tileSize, devicePixelRatio, displayTileCache, tileRenderer, PREVIEW_LOOK_AHEAD_LEVELS);
 

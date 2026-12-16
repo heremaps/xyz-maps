@@ -17,15 +17,14 @@
  * License-Filename: LICENSE
  */
 
-import {LRU, global} from '@here/xyz-maps-common';
 import CanvasTile from './CanvasTile';
 import ctxCache from './ctxCache';
-import BasicBucket from '../BasicBucket';
+import DisplayTileCache from '../DisplayTileCache';
 
 let DEFAULT_SIZE = 256;
 
 
-class TilePool extends BasicBucket {
+class CanvasDisplayTileCache extends DisplayTileCache<CanvasTile> {
     private tSize: number;
 
     constructor(size: number, tileSize: number) {
@@ -36,8 +35,6 @@ class TilePool extends BasicBucket {
         // global.displayTiles = this.tiles;
     };
 
-    tiles: LRU<CanvasTile>;
-
     ctxCache: any = ctxCache;
 
     _bgc = null;
@@ -46,7 +43,7 @@ class TilePool extends BasicBucket {
         this._bgc = bgColor;
 
         this.forEach((dTile) => {
-            (<CanvasTile>dTile).ctx.fillStyle = bgColor;
+            dTile.ctx.fillStyle = bgColor;
         });
     };
 
@@ -119,4 +116,4 @@ class TilePool extends BasicBucket {
     }
 }
 
-export default TilePool;
+export default CanvasDisplayTileCache;

@@ -19,7 +19,7 @@
 
 import BasicDisplay, {type ViewportTile, TerrainStats} from '../BasicDisplay';
 import {GLRender, RenderOptions} from './GLRender';
-import GLBucket from './Bucket';
+import WebGLDisplayTileCache from './WebGLDisplayTileCache';
 
 import {GeometryBufferFactory} from './buffer/factory/GeometryBufferFactory';
 import {createImageBuffer} from './buffer/createImageBuffer';
@@ -104,7 +104,7 @@ class WebGlDisplay extends BasicDisplay {
     private name: string = 'gl-test';
 
     render: GLRender;
-    displayTileCache: GLBucket;
+    declare displayTileCache: WebGLDisplayTileCache;
     private readonly featureBufferBuilder: FeatureBufferBuilder;
     private readonly collision: CollisionHandler;
     private rayCaster: Raycaster;
@@ -158,7 +158,7 @@ class WebGlDisplay extends BasicDisplay {
             renderTileSize,
             // auto dpr is default for gl display
             !devicePixelRatio ? 'auto' : devicePixelRatio,
-            new GLBucket(512),
+            new WebGLDisplayTileCache(512),
             new GLRender(renderOptions),
             PREVIEW_LOOK_AHEAD_LEVELS
         );
@@ -208,7 +208,7 @@ class WebGlDisplay extends BasicDisplay {
     private refreshTile(quadkey: string, layerId: string) {
         const dLayer = this.layers.get(layerId);
         if (dLayer) {
-            const dTile = this.displayTileCache.get(quadkey, true /* SKIP TRACK */);
+            const dTile = this.displayTileCache.peek(quadkey);
             if (dTile) {
                 const layer = <TileLayer>dLayer.layer;
                 const {index} = dLayer;
@@ -659,7 +659,7 @@ class WebGlDisplay extends BasicDisplay {
 
                                 // retrieve preview buffers early so we can inspect
                                 // renderUsage before deciding whether to deduplicate.
-                                let previewTile = <GLTile>displayTileCache.get(previewQuadkey, true /* SKIP TRACK */);
+                                let previewTile = displayTileCache.peek(previewQuadkey);
                                 let previewBuffers = previewTile?.getData(layerIndex);
 
                                 // create per-screen-tile items only for layers with TERRAIN_PREPASS buffers.

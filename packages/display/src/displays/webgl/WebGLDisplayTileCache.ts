@@ -18,20 +18,13 @@
  */
 
 import GLTile from './GLTile';
-import BasicBucket from '../BasicBucket';
-import {LRU} from '@here/xyz-maps-common';
+import DisplayTileCache from '../DisplayTileCache';
 import {GeometryBuffer} from './buffer/GeometryBuffer';
 import {Layers} from '../Layers';
 
 
-class Bucket extends BasicBucket {
+class WebGLDisplayTileCache extends DisplayTileCache<GLTile> {
     onDrop: (data: GeometryBuffer[], layerIndex: number) => void | null;
-
-    public tiles: LRU<GLTile>;
-
-    constructor(size: number) {
-        super(size);
-    }
 
     create(quadkey: string, layers: Layers): GLTile {
         const {tiles, onDrop} = this;
@@ -54,10 +47,6 @@ class Bucket extends BasicBucket {
         }
         return tile;
     }
-
-    // get(quadkey: string, skipTrack: boolean): GLTile | null {
-    //     return
-    // }
 }
 
-export default Bucket;
+export default WebGLDisplayTileCache;

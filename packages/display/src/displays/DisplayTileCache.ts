@@ -22,14 +22,14 @@ import BasicTile from './BasicTile';
 import {LRU} from '@here/xyz-maps-common';
 
 
-abstract class BasicBucket {
-    public tiles: LRU<BasicTile>;
+abstract class DisplayTileCache<T extends BasicTile = BasicTile> {
+    protected readonly tiles: LRU<T>;
 
     constructor(size: number) {
         this.tiles = new LRU(size);
     }
 
-    abstract create(quadkey: string, layers: any[]): BasicTile
+    abstract create(quadkey: string, layers: any[]): T
 
     setMaxSize(size: number) {
         this.tiles.setSize(size);
@@ -39,18 +39,17 @@ abstract class BasicBucket {
         return this.tiles.max;
     }
 
-    get(quadkey: string, skipTrack?: boolean) {
-        if (skipTrack) {
-            const item = this.tiles._[quadkey];
-            return item && item.data;
-        }
-
+    get(quadkey: string) {
         return this.tiles.get(quadkey);
     };
 
-    forEach(fnc: (dTile: BasicTile) => void) {
+    peek(quadkey: string): T | undefined {
+        return this.tiles._[quadkey]?.data;
+    }
+
+    forEach(fnc: (dTile: T) => void) {
         return this.tiles.forEach(fnc);
     };
 }
 
-export default BasicBucket;
+export default DisplayTileCache;

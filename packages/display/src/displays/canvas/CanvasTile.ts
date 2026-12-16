@@ -18,6 +18,7 @@
  */
 
 import BasicTile from '../BasicTile';
+import type CanvasDisplayTileCache from './CanvasDisplayTileCache';
 
 
 // const STATE_NOT_READY     = 0;
@@ -31,7 +32,7 @@ let UNDEF;
 class CanvasTile extends BasicTile {
     private c: CanvasRenderingContext2D[];
 
-    pool: any;
+    declare protected pool: CanvasDisplayTileCache;
 
     // private tasks: {[id: string]: any};
 
@@ -43,7 +44,7 @@ class CanvasTile extends BasicTile {
 
     size: number;
 
-    constructor(bPool, quadkey, layers, size, backgroundColor) {
+    constructor(bPool: CanvasDisplayTileCache, quadkey, layers, size, backgroundColor) {
         super(bPool);
 
         let layerCnt = layers.length;
