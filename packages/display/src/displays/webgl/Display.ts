@@ -52,10 +52,13 @@ import {PASS} from './RenderPass';
 import {parseRGBA} from '../styleTools';
 import {Color as ColorUtils} from '@here/xyz-maps-common';
 import {TerrainFBOPlanner} from './TerrainFBOPlanner';
+import type {FillTexture} from './FillTexture';
 
 import {GRID_PITCH_CLAMP, FIXED_TILE_PITCH_THRESHOLD} from './constants';
 
 const PREVIEW_LOOK_AHEAD_LEVELS: [number, number] = [3, 9];
+// stable default, the texture cache is keyed by the identity of the color
+const DEFAULT_SKY_COLOR: Color = [1, 0, 0, 1];
 
 // const fromClipSpace = (clip, width, height) => [
 //     (clip[0] + 1) / 2.0 * width,
@@ -255,15 +258,19 @@ class WebGlDisplay extends BasicDisplay {
         this.render.processedLight[displayLayer.index] = processedLightSets;
     }
 
+    private skyTexture?: FillTexture;
     private initSky(skyColor: Color | LinearGradient) {
-        const color = this.featureBufferBuilder.textureManager.getFillTexture(skyColor);
-        this.render.setSkyColor(color);
+        const previous = this.skyTexture;
+        // an unchanged sky color returns the same texture, the reference count stays balanced
+        this.skyTexture = this.featureBufferBuilder.textureManager.getFillTexture(skyColor);
+        this.render.setSkyColor(this.skyTexture);
+        previous?.release();
     }
 
     private updateEnvironmentStyle() {
         const layer = this.layers[0]?.layer;
         const style = layer instanceof TileLayer ? layer.getRuntimeStyle() : undefined;
-        this.initSky(style?.skyColor ?? [1, 0, 0, 1]);
+        this.initSky(style?.skyColor ?? DEFAULT_SKY_COLOR);
     }
 
     private appliedFog?: RuntimeLayerStyle['fog'];

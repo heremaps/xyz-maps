@@ -33,4 +33,16 @@ export class FillTexture extends Texture {
         this.cache.delete(this.id);
         super.destroy();
     }
+    /**
+     * Releases a reference that has been acquired by the TextureManager (getFillTexture/getGradientTexture).
+     * The texture is shared, it is destroyed when the last user releases it.
+     *
+     * @internal
+     * @hidden
+     */
+    release() {
+        if (--this.ref === 0) {
+            this.destroy();
+        }
+    }
 }

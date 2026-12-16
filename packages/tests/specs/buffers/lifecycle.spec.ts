@@ -41,6 +41,7 @@ import {Layer, Layers} from '../../../display/src/displays/Layers';
 import {LocalProvider, Tile, TileLayer} from '@here/xyz-maps-core';
 import {Expression} from '@here/xyz-maps-common';
 import WebGlDisplay from '../../../display/src/displays/webgl/Display';
+import {TextureManager} from '../../../display/src/displays/webgl/TextureManager';
 
 describe('Lazy uniform compilation', () => {
     const expression = (resolve: () => number) => Object.assign(Object.create(Expression.prototype), {
@@ -763,5 +764,57 @@ describe('Effective picking height bounds', () => {
         expect(terrain.getHeightMap()).toBe(terrain.heightMap);
         expect(terrain.rayIntersects).toBe(TerrainModelBuffer.prototype.rayIntersects);
         expect(terrain.getHeightBounds(3)).toStrictEqual([3, 12]);
+    });
+});
+describe('Sky texture lifecycle', () => {
+    const setup = () => {
+        const renderer = new GLRender({});
+        renderer.init(document.createElement('canvas'), 1, new HeightMapTileCache());
+        const gl = renderer.device.gl;
+        const created = vi.spyOn(gl, 'createTexture');
+        const deleted = vi.spyOn(gl, 'deleteTexture');
+        const textureManager = new TextureManager(renderer.device);
+        const display = Object.create(WebGlDisplay.prototype);
+        display.layers = [{layer: new TileLayer({provider: new LocalProvider()})}];
+        display.featureBufferBuilder = {textureManager};
+        display.render = {setSkyColor: vi.fn()};
+        const live = () => created.mock.calls.length - deleted.mock.calls.length;
+        const dispose = () => {
+            textureManager.clear();
+            created.mockRestore();
+            deleted.mockRestore();
+            renderer.destroy();
+        };
+        return {display, live, dispose, textureManager};
+    };
+    it('keeps a single sky texture when the default sky color is applied again', () => {
+        const {display, live, dispose} = setup();
+        try {
+            display.updateEnvironmentStyle();
+            const initial = live();
+            expect(initial).toBe(1);
+            for (let i = 0; i < 5; i++) {
+                display.updateEnvironmentStyle();
+            }
+            expect(live()).toBe(initial);
+        } finally {
+            dispose();
+        }
+    });
+    it('releases the previous sky texture when the sky color changes', () => {
+        const {display, live, dispose, textureManager} = setup();
+        try {
+            for (let i = 0; i < 5; i++) {
+                // a new color object each time can not be found in the cache of the texture manager
+                display.initSky([0, i / 10, 1, 1]);
+                expect(live()).toBe(1);
+            }
+            expect(display.skyTexture.ref).toBe(1);
+            expect(display.render.setSkyColor).toHaveBeenLastCalledWith(display.skyTexture);
+            // textures that are not referenced anymore must not stay in the texture cache
+            expect(textureManager['textures'].size).toBe(1);
+        } finally {
+            dispose();
+        }
     });
 });
