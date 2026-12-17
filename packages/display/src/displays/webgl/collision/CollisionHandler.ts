@@ -245,7 +245,7 @@ export class CollisionHandler {
                 let collisionData = tileCache.get(nbQk);
                 if (collisionData) {
                     for (let qk in collisionData) {
-                        neighbours[nbQk] = collisionData[qk];
+                        neighbours[nbQk + qk] = collisionData[qk];
                     }
                 }
             }
