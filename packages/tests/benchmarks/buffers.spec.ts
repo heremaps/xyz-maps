@@ -29,7 +29,7 @@ import {GeometryBuffer, ElementsDrawCmd, Uniform, DynamicUniform} from '../../di
 import {Attribute} from '../../display/src/displays/webgl/buffer/Attribute';
 import {GLRender} from '../../display/src/displays/webgl/GLRender';
 import {HeightMapTileCache} from '../../display/src/displays/webgl/HeightMapTileCache';
-import {CollisionHandler} from '../../display/src/displays/webgl/CollisionHandler';
+import {CollisionHandler} from '../../display/src/displays/webgl/collision/CollisionHandler';
 import {Texture} from '../../display/src/displays/webgl/Texture';
 import {STYLE_MATRICES, FixtureStyle, StyleMatrixScenario, getStyleMatrix, isStyleMatrixScenario} from './styleMatrices';
 import {getBenchmarkBackend} from './commands';

@@ -29,7 +29,7 @@ import {invert} from 'gl-matrix/mat4';
 import {Layer, Layers} from '../Layers';
 import GLTile from './GLTile';
 import {FeatureBufferBuilder} from './buffer/factory/FeatureBufferBuilder';
-import {CollisionHandler} from './CollisionHandler';
+import {CollisionHandler} from './collision/CollisionHandler';
 import {GeometryBuffer, RenderUsage} from './buffer/GeometryBuffer';
 import {
     Color,

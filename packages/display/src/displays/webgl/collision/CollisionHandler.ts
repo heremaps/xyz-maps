@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2019-2022 HERE Europe B.V.
+ * Copyright (C) 2019-2026 HERE Europe B.V.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,28 +17,23 @@
  * License-Filename: LICENSE
  */
 
-import {FlexAttribute} from './buffer/GeometryBuffer';
+import {FlexAttribute} from '../buffer/GeometryBuffer';
 import {TaskManager, Task, TaskOptions} from '@here/xyz-maps-common';
-import {LocalProvider, Tile, TileLayer, tileUtils, webMercator} from '@here/xyz-maps-core';
-import Display from './Display';
-import {Attribute} from './buffer/Attribute';
-import {Layer} from '../Layers';
+import {Tile, tileUtils} from '@here/xyz-maps-core';
+import Display from '../Display';
+import {Attribute} from '../buffer/Attribute';
+import {Layer} from '../../Layers';
 
-import {mapInstances} from '../../MapInstances';
-import {type DisplayTile, type ViewportTile} from '../BasicDisplay';
-import {BUFFER_FACTORY_TASK_PRIORITY} from './buffer/factory/GeometryBufferFactory';
-import {measureStart, measureEnd, measurePause, measureResume, MeasureHandle} from './PerfTimer';
+import {type DisplayTile, type ViewportTile} from '../../BasicDisplay';
+import {BUFFER_FACTORY_TASK_PRIORITY} from '../buffer/factory/GeometryBufferFactory';
+import {measureStart, measureEnd, measurePause, measureResume, MeasureHandle} from '../PerfTimer';
+import {CollisionGrid, type BBox} from './CollisionGrid';
+import {CollisionDebug} from './CollisionDebug';
 
 
 const DEBUG = false;
 const UPDATE_DELAY_MS = !DEBUG && (1000 / 4); // 4 times per second
 
-export type BBox = {
-    minX: number,
-    maxX: number,
-    minY: number,
-    maxY: number
-};
 
 export type CollisionData = {
     boxes: BBox[],
@@ -78,11 +73,10 @@ const CollisionTask: TaskOptions<[CollisionHandler, Iterable<Layer>, () => void]
     perfHandle?: MeasureHandle,
     screenCollisionData: CollisionData[],
     index: number,
-    sorted: boolean,
     updated: boolean,
     processBatchSize: number,
-    visibleMap: CollisionData[],
-    visibleViewport: CollisionData[],
+    visibleMap: CollisionGrid,
+    visibleViewport: CollisionGrid,
     collisionHandler: CollisionHandler,
     onDone?: (updated: boolean) => void
 }> = {
@@ -93,18 +87,15 @@ const CollisionTask: TaskOptions<[CollisionHandler, Iterable<Layer>, () => void]
         // measurePause(perfHandle);
 
         const screenCollisionData = collisionHandler.projectCollisionsToScreen(layers, null);
-        // sort by collision priority
-        screenCollisionData.sort((a, b) => a.priority - b.priority);
 
         return {
             // perfHandle,
             screenCollisionData,
             index: 0,
-            sorted: false,
             updated: false,
             processBatchSize: 100,
-            visibleMap: [],
-            visibleViewport: [],
+            visibleMap: new CollisionGrid(),
+            visibleViewport: new CollisionGrid(),
             collisionHandler,
             onDone
         };
@@ -140,15 +131,15 @@ export class CollisionHandler {
     private display: Display;
     private updated: boolean;
     // used for bbox debugging only
-    private dbgLayers: TileLayer[];
-    private dbgSkipNextRefresh: boolean;
-    private dbg;
+    private dbgTools: CollisionDebug;
+    private dbg: boolean;
     private task: Task;
     private maxMapAlignedPitch: number = 70 / 180 * Math.PI;
 
     constructor(display: Display) {
         this.tiles = {};
         this.display = display;
+        this.dbgTools = new CollisionDebug(display);
         this.debug(!!DEBUG);
         this.task = TaskManager.getInstance().create(CollisionTask);
     }
@@ -159,81 +150,9 @@ export class CollisionHandler {
 
     // debug collision bounding boxes
     debug(dbg: boolean) {
-        if (dbg) {
-            if (!this.dbgLayers) {
-                setTimeout(() => {
-                    const map = mapInstances.find((map) => (map as any)._display == this.display);
-                    this.dbgLayers = Array(2).fill(0).map(() => new TileLayer({
-                        pointerEvents: false,
-                        min: 2,
-                        max: 28,
-                        tileSize: 512,
-                        provider: new LocalProvider({}),
-                        adaptiveGrid: true,
-                        style: {
-                            zLayer: 1e5,
-                            styleGroups: {
-                                box: [{
-                                    zIndex: 0, type: 'Rect', strokeWidth: 2,
-                                    stroke: ({properties}) => properties.color,
-                                    width: ({properties}) => properties.width,
-                                    height: ({properties}) => properties.height,
-                                    collide: true,
-                                    altitude: true
-                                }]
-                            },
-                            assign() {
-                                return 'box';
-                            }
-                        }
-                    }));
-                    this.dbgLayers.forEach((layer) => {
-                        map.addLayer(layer);
-                        this.display.layers.get(layer).skipDbgGrid = true;
-                    });
-                }, 0);
-            }
-        } else if (this.dbgLayers) {
-            this.dbgLayers.forEach((l) => l.getProvider().clear());
-        }
-
+        this.dbgTools.enable(dbg);
         this.dbg = dbg;
     }
-
-    // used for bbox debugging only
-    private dbgBBoxes(bbox: CollisionData, z: boolean | number, color?: string, worldSize?: number) {
-        const map = mapInstances[mapInstances.length - 1];
-        const phase1 = typeof z == 'number';
-
-        for (let box of bbox.boxes) {
-            let w = (box.maxX - box.minX) * .5;
-            let h = (box.maxY - box.minY) * .5;
-            const altitude = bbox.cz as number ?? 0;
-            const coordinates = [0, 0, altitude];
-            if (phase1) {
-                // collision detection phase 1 (world-pixels)
-                coordinates[0] = webMercator.x2lon(box.maxX - w, 1);
-                coordinates[1] = webMercator.y2lat(box.maxY - h, 1);
-
-                worldSize ||= 256 << z;
-                w *= worldSize;
-                h *= worldSize;
-            } else {
-                // collision detection phase 2 (projected screen-pixels)
-                const geo = map.pixelToGeo(box.minX + w, box.minY + h);
-                coordinates[0] = geo.longitude;
-                coordinates[1] = geo.latitude;
-
-                color = z ? 'orange' : 'green';
-            }
-
-            this.dbgLayers[Number(!phase1)].addFeature({
-                type: 'Feature',
-                geometry: {type: 'Point', coordinates},
-                properties: {color, width: w * 2, height: h * 2}
-            });
-        }
-    };
 
     private getTileCacheKey(quadkey: string, layer?: Layer) {
         return quadkey;
@@ -243,11 +162,11 @@ export class CollisionHandler {
         return String(layer.layer.id || layer.id);
     }
 
-    private static readonly MAP_ALIGNED_MIN_SHRINK = 0.35;
-    private static readonly MAP_ALIGNED_MAX_PITCH_RAD = (75 * Math.PI) / 180;
-
     private _mapPitchShrinkFactor: number = 1;
     private _mapPitchShrinkFactorPitch: number = 0;
+
+    // private static readonly MAP_ALIGNED_MIN_SHRINK = 0.35;
+    // private static readonly MAP_ALIGNED_MAX_PITCH_RAD = (75 * Math.PI) / 180;
     private getMapAlignedShrinkFactor(): number {
         // 1.0 at pitch 0, down to MIN_SHRINK at/above MAX_PITCH.
         // const pitch = Math.abs(this.display.rx ?? 0);
@@ -420,17 +339,17 @@ export class CollisionHandler {
         };
 
         if (this.intersects(collisionData, data)) {
-            // dbg && this.dbgBBoxes(collisionData, tileZ, '#800', worldSize);
+            // dbg && this.dbgTools.boxes(collisionData, tileZ, '#800', worldSize);
             return false;
         }
         for (let name in existing) {
             if (this.intersects(collisionData, existing[name])) {
-                dbg && this.dbgBBoxes(collisionData, tileZ, '#680025', worldSize);
+                dbg && this.dbgTools.boxes(collisionData, tileZ, '#680025', worldSize);
                 return false;
             }
         }
 
-        // dbg && this.dbgBBoxes(collisionData, tileZ, '#0f0', worldSize);
+        // dbg && this.dbgTools.boxes(collisionData, tileZ, '#0f0', worldSize);
 
         this.updated = true;
         data.push(collisionData);
@@ -510,9 +429,7 @@ export class CollisionHandler {
             this.isUpdating = true;
             setTimeout(() => {
                 if (this.dbg) {
-                    if (this.dbgSkipNextRefresh = !this.dbgSkipNextRefresh) {
-                        this.dbgLayers[1].getProvider().clear();
-                    }
+                    this.dbgTools.refresh();
                 }
                 this.task.start([this, this.display.layers, (updated: boolean) => {
                     this.isUpdating = false;
@@ -543,7 +460,8 @@ export class CollisionHandler {
                 scale
             );
         }
-        return screenCollisionData;
+        // sort by collision priority
+        return screenCollisionData.sort((a, b) => a.priority - b.priority);
     }
 
     private collisionsWorld2Screen(
@@ -587,11 +505,8 @@ export class CollisionHandler {
     }
 
     private intersectCollisionData(visible: CollisionData[]): boolean {
-        // sort by collision priority
-        visible.sort((a, b) => a.priority - b.priority);
-
-        const visibleItemsMapAligned = [];
-        const visibleItemsViewportAligned = [];
+        const visibleItemsMapAligned = new CollisionGrid();
+        const visibleItemsViewportAligned = new CollisionGrid();
         let updated = false;
 
         for (let bbox of visible) {
@@ -606,24 +521,24 @@ export class CollisionHandler {
 
     processCollision(
         bbox: CollisionData,
-        visibleItemsMapAligned: CollisionData[],
-        visibleItemsViewportAligned: CollisionData[]
+        visibleItemsMapAligned: CollisionGrid,
+        visibleItemsViewportAligned: CollisionGrid
     ): boolean {
         let updated = false;
-        let visibleItems: CollisionData[];
+        let visibleItems: CollisionGrid;
 
-        let intersects = this.intersects(bbox, visibleItemsViewportAligned);
+        let intersects = visibleItemsViewportAligned.intersects(bbox);
 
         const isMapAligned = bbox.isMapAligned;
         if (isMapAligned) {
             visibleItems = visibleItemsMapAligned;
         } else {
-            intersects ||= this.intersects(bbox, visibleItemsMapAligned);
+            intersects ||= visibleItemsMapAligned.intersects(bbox);
             visibleItems = visibleItemsViewportAligned;
         }
 
         if (!intersects) {
-            visibleItems[visibleItems.length] = bbox;
+            visibleItems.add(bbox);
         }
         // const updatedX = new Uint16Array(1);
         for (let {attr, start, stop} of bbox.attrs) {
@@ -650,7 +565,7 @@ export class CollisionHandler {
         }
 
         if (this.dbg) {
-            this.dbgBBoxes(bbox, intersects);
+            this.dbgTools.boxes(bbox, intersects);
         }
         return updated;
     }

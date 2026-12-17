@@ -21,7 +21,7 @@ import {FlexAttribute} from '../GeometryBuffer';
 import {LineBuffer} from '../types/LineBuffer';
 import {addLineString, Cap, Join} from '../geometry/addLineString';
 import {DashAtlas} from '../../DashAtlas';
-import {CollisionData, CollisionHandler} from '../../CollisionHandler';
+import {CollisionData, CollisionHandler} from '../../collision/CollisionHandler';
 import {DistanceGroup} from '../DistanceGroup';
 
 import {GraphicsDevice} from '../../device/GraphicsDevice';

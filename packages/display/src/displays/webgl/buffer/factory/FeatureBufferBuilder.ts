@@ -23,7 +23,7 @@ import {addExtrude} from '../geometry/addExtrude';
 import {calcBBox, getTextString, getValue, parseSizeValue, type Style, type StyleGroup} from '../../../styleTools';
 import {defaultFont, wrapText} from '../../../textUtils';
 import {FontStyle, GlyphTexture} from '../../GlyphTexture';
-import {BBox, CollisionData, CollisionHandler} from '../../CollisionHandler';
+import {CollisionData, CollisionHandler} from '../../collision/CollisionHandler';
 import {LineFactory, isDynamicProperty} from './LineFactory';
 import {TextBuffer} from '../types/TextBuffer';
 import {SymbolBuffer} from '../types/SymbolBuffer';
