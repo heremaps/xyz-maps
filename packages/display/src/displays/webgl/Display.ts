@@ -318,42 +318,30 @@ class WebGlDisplay extends BasicDisplay {
         return index;
     }
 
-    unproject(x: number, y: number, z?: number, inverseMatrix?: Float32Array): number[] {
-        const useDefaultMatrix = !inverseMatrix;
-        inverseMatrix ||= this.render.invScreenMat;
-
-        if (typeof z == 'number') {
-            const p = [x, y, z];
-            transformMat4(p, p, inverseMatrix);
+    // depth: screen space depth of the point on the view ray -> returns the world point [x, y, z].
+    // without depth, the view ray is intersected with a plane (see unprojectAtZ) -> returns [x, y]
+    unproject(x: number, y: number, depth?: number, inverseMatrix?: Float32Array): number[] {
+        if (typeof depth == 'number') {
+            const p = [x, y, depth];
+            transformMat4(p, p, inverseMatrix || this.render.invScreenMat);
             // p[2] *= -1;
             return p;
         }
         // Intersect the default view with the terrain pivot plane so unproject(center) remains stable.
         // Custom grid matrices use z=0, the main view's terrainUnprojectZ does not apply to those coordinate spaces.
-        const targetZ = useDefaultMatrix ? this.render.terrainUnprojectZ : 0;
-        const p0 = [x, y, 0];
-        const p1 = [x, y, 1];
-
-        transformMat4(p0, p0, inverseMatrix);
-        transformMat4(p1, p1, inverseMatrix);
-
-        const z0 = p0[2];
-        const z1 = p1[2];
-        const t = z0 === z1 ? 0 : (targetZ - z0) / (z1 - z0);
-
-        // linear interpolation
-        return [p0[0] * (1 - t) + p1[0] * t, p0[1] * (1 - t) + p1[1] * t];
+        return inverseMatrix
+            ? this.unprojectAtZ(x, y, 0, inverseMatrix)
+            : this.unprojectAtZ(x, y, this.render.terrainUnprojectZ);
     }
 
     /**
-     * Intersects the current screen ray with a horizontal plane at `targetZ`.
+     * Intersects the current screen ray with a horizontal plane at the world z (altitude) `targetZ`.
      * Used for terrain grid bounds and to preserve the screen-center anchor when the terrain pivot changes.
      *
      * @internal
      * @hidden
      */
-    unprojectAtZ(x: number, y: number, targetZ: number): number[] {
-        const inverseMatrix = this.render.invScreenMat;
+    unprojectAtZ(x: number, y: number, targetZ: number, inverseMatrix: Float32Array = this.render.invScreenMat): number[] {
         const p0 = [x, y, 0];
         const p1 = [x, y, 1];
         transformMat4(p0, p0, inverseMatrix);

@@ -1664,28 +1664,39 @@ export class Map {
      *
      * @param x - the x position on screen in pixel
      * @param y - the y position on screen in pixel
+     * @param altitude - the altitude in meters of the geographical coordinate that is displayed at the pixel position.
+     * If not set, the ground plane of the map is used, not the terrain surface. Use {@link getTerrainPointAt} for a point on the terrain.
      *
-     * @returns the geographical coordinate
+     * @returns the geographical coordinate, including the altitude if set
      */
-    pixelToGeo(x: number, y: number): GeoPoint;
+    pixelToGeo(x: number, y: number, altitude?: number): GeoPoint;
     /**
      * Converts from screen pixel to geo coordinate
      *
      * @param position - the pixel coordinate on screen
+     * @param altitude - the altitude in meters of the geographical coordinate that is displayed at the pixel position.
+     * If not set, the ground plane of the map is used, not the terrain surface. Use {@link getTerrainPointAt} for a point on the terrain.
      *
-     * @returns the geographical coordinate
+     * @returns the geographical coordinate, including the altitude if set
      */
-    pixelToGeo(position: PixelPoint): GeoPoint;
-    pixelToGeo(x: number | PixelPoint, y?: number): GeoPoint {
-        if (arguments.length == 1) {
-            y = (<PixelPoint>x).y;
-            x = (<PixelPoint>x).x;
+    pixelToGeo(position: PixelPoint, altitude?: number): GeoPoint;
+    pixelToGeo(x: number | PixelPoint, y?: number, altitude?: number): GeoPoint {
+        if (typeof x == 'object') {
+            altitude = y;
+            y = x.y;
+            x = x.x;
         }
-
-        const p = this._unprj(<number>x, y);
+        let p: number[];
+        if (altitude == UNDEF) {
+            p = this._unprj(x, y);
+        } else {
+            p = this._display.unprojectAtZ(x, y, altitude);
+            // compensate map scale
+            p[0] += this._ox;
+            p[1] += this._oy;
+        }
         const [lon, lat] = this._w2g(p);
-
-        return new GeoPoint(lon, lat);
+        return new GeoPoint(lon, lat, altitude);
     };
 
     /**

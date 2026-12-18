@@ -53,6 +53,29 @@ describe('Pixel geo conversion', function() {
         expect(coord).toEqualWithTolerance({longitude: 77.79802, latitude: 12.62214}, 1e-4);
     });
 
+    it('validate pixelToGeo with altitude', async function() {
+        await waitForViewportReady(display, ()=>{
+            display.pitch(50);
+            display.rotate(30);
+        });
+
+        for (let [x, y] of [[400, 300], [120, 520], [700, 220]]) {
+            // without terrain the ground plane is at 0m
+            expect(display.pixelToGeo(x, y, 0)).toEqualWithTolerance({...display.pixelToGeo(x, y), altitude: 0}, 1e-9);
+
+            for (let altitude of [50, 500, -100]) {
+                let coord = display.pixelToGeo(x, y, altitude);
+                expect(coord.altitude).toBe(altitude);
+                expect(display.pixelToGeo({x, y}, altitude)).toEqualWithTolerance(coord, 1e-9);
+                // the coordinate at the altitude is displayed at the same pixel
+                expect(display.geoToPixel(coord)).toEqualWithTolerance({x, y}, 1e-2);
+                expect(display.geoToPixel(coord.longitude, coord.latitude, altitude)).toEqualWithTolerance({x, y}, 1e-2);
+                // with pitch, a point above the ground is displayed closer to the camera
+                expect({...coord, altitude: 0}).not.toEqualWithTolerance({...display.pixelToGeo(x, y), altitude: 0}, 1e-6);
+            }
+        }
+    });
+
     it('get display configures and then validate again', async function() {
         await waitForViewportReady(display, ()=>{
             display.setCenter({longitude: 8.71902, latitude: 50.1109});
