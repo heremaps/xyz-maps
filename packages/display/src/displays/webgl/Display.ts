@@ -46,7 +46,8 @@ import {Raycaster} from './Raycaster';
 import {initLightUniforms, ProcessedLights} from './lights';
 import {CompiledUniformMap} from './program/Program';
 import {RenderTile, RenderTilePool, RenderTileTarget} from './RenderTile';
-import {HeightMapTileCache, HeightMapTileData, sampleHeightMap} from './HeightMapTileCache';
+import {HeightMapTileCache, sampleHeightMap} from './HeightMapTileCache';
+import {TerrainHeightSources} from './TerrainHeightSources';
 import {DisplayTileTask} from '../BasicTile';
 import {PASS} from './RenderPass';
 import {parseRGBA} from '../styleTools';
@@ -56,6 +57,7 @@ import type {FillTexture} from './FillTexture';
 
 import {GRID_PITCH_CLAMP, FIXED_TILE_PITCH_THRESHOLD} from './constants';
 
+// heightmap of the rendered terrain for the collision heights, x/y/z of the data tile the heightmap belongs to
 const PREVIEW_LOOK_AHEAD_LEVELS: [number, number] = [3, 9];
 // stable default, the texture cache is keyed by the identity of the color
 const DEFAULT_SKY_COLOR: Color = [1, 0, 0, 1];
@@ -133,6 +135,7 @@ class WebGlDisplay extends BasicDisplay {
     // Current-frame DEM source tiles with CPU heightmaps for center-altitude raycasts.
     // Rebuilt by initLayerBuffers() and valid only for the current frame.
     private _terrainSourceTiles: RenderTile[] = [];
+    readonly terrainHeightSources = new TerrainHeightSources();
     // Normalized maximum horizon Y-coordinate.
     // This value represents the maximum vertical offset of the grid's horizon when maximum possible pitch applied.
     // The offset is normalized by dividing it by the total screen height.
@@ -259,6 +262,7 @@ class WebGlDisplay extends BasicDisplay {
     }
 
     private skyTexture?: FillTexture;
+
     private initSky(skyColor: Color | LinearGradient) {
         const previous = this.skyTexture;
         // an unchanged sky color returns the same texture, the reference count stays balanced
@@ -706,11 +710,13 @@ class WebGlDisplay extends BasicDisplay {
                 this.zoom
             );
             this._terrainSourceTiles = result.terrainSourceTiles;
+            this.terrainHeightSources.setTerrainHeightSources(result.terrainSourceTiles);
             this.render.fboSizes = result.fboSizes;
             this.render.fboContentHashes = result.fboContentHashes;
         } else {
             this.terrainFBOPlanner.reset();
             this._terrainSourceTiles = [];
+            this.terrainHeightSources.setTerrainHeightSources([]);
             this.render.fboSizes = null;
             this.render.fboContentHashes = null;
         }
@@ -1057,42 +1063,8 @@ class WebGlDisplay extends BasicDisplay {
         super.destroy();
     }
 
-    getTerrainHeightAtWorldXY(x: number, y: number, exaggerated: boolean = true): number {
-        const tileBuffers = this._terrainSourceTiles;
-        let i = tileBuffers.length;
-        const currentScreenTile = {quadkey: null, worldTileSize: null, x: 0, y: 0};
-
-        while (i--) {
-            const renderTile = tileBuffers[i];
-            const heightMap = renderTile.buffer.heightMap?.data;
-            if (!heightMap) continue;
-
-            const viewportTile: ViewportTile = renderTile.data.tile;
-            const worldTileSize = viewportTile.worldTileSize;
-            // re-compute screen position for the source tile
-            currentScreenTile.quadkey = viewportTile.quadkey;
-            currentScreenTile.worldTileSize = worldTileSize;
-
-            this.grid.initTileScreenXY(currentScreenTile, viewportTile.gridX, viewportTile.gridY, viewportTile.gridZ);
-
-            // World-to-tile: the world point relative to the tile's screen origin
-            const localTileX = x - currentScreenTile.x;
-            const localTileY = y - currentScreenTile.y;
-
-            // is outside?
-            if (localTileX < 0 || localTileY < 0 || localTileX > worldTileSize || localTileY > worldTileSize) continue;
-
-            const normalizedTileX = localTileX / worldTileSize;
-            const normalizedTileY = localTileY / worldTileSize;
-            const hmData = renderTile.buffer.heightMap;
-            const hmSize = hmData.size || Math.round(Math.sqrt(heightMap.length));
-            const hmTileSize = hmData.tileSize || worldTileSize;
-            const rawHeight = sampleHeightMap(heightMap, hmSize, hmTileSize, normalizedTileX * hmTileSize, normalizedTileY * hmTileSize,
-                0, 0, 1, hmData.padding || 0);
-
-            return exaggerated ? rawHeight * this.terrainExaggeration : rawHeight;
-        }
-        return null;
+    getTerrainExaggeration(): number {
+        return this.terrainExaggeration;
     }
 
     /**

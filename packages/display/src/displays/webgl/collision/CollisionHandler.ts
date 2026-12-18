@@ -51,7 +51,11 @@ export type CollisionData = {
     halfHeight?: number,
     isMapAligned: boolean,
     // map-aligned vector defines the direction/extent used to generate multiple collision boxes along that axis (e.g., for long labels).
-    slope?: number[]
+    slope?: number[],
+    // cz is a terrain key: cache the raw height (m), source ID and terrain version.
+    terrainHeight?: number,
+    terrainSourceId?: number,
+    terrainVersion?: number
 };
 type CollisionDataMap = { [dataKey: string]: CollisionData[] }
 
@@ -570,15 +574,25 @@ export class CollisionHandler {
         return updated;
     }
 
-    private getCollisionHeight(cData: CollisionData, screenX: number, screenY: number) {
-        let terrainHeight = cData.cz;
-        if (typeof terrainHeight == 'string') {
-            terrainHeight = this.display.getTerrainHeightAtWorldXY(screenX, screenY);
-            if (terrainHeight != null) {
-                cData.cz = terrainHeight;
-            }
+    private getCollisionHeight(cData: CollisionData) {
+        const {cz} = cData;
+        if (typeof cz != 'string') {
+            return cz ?? 0;
         }
-        return terrainHeight ?? 0;
+        const {display} = this;
+        const {terrainHeightSources} = display;
+        const version = terrainHeightSources.version;
+        if (cData.terrainVersion !== version) {
+            // read again only if the finest terrain source at the label changed, e.g. a finer tile replaces or overlaps the coarse one
+            // without a source the last height is kept, the sources can only change with the next version
+            const sourceId = terrainHeightSources.getTerrainSourceAt(cData.cx, cData.cy);
+            if (sourceId !== undefined && sourceId !== cData.terrainSourceId) {
+                cData.terrainHeight = terrainHeightSources.sampleTerrainSource(sourceId, cData.cx, cData.cy);
+                cData.terrainSourceId = sourceId;
+            }
+            cData.terrainVersion = version;
+        }
+        return (cData.terrainHeight ?? 0) * display.getTerrainExaggeration();
     }
 
     private updateTileCollisionData(
@@ -614,7 +628,7 @@ export class CollisionHandler {
 
                 const boxCnt = cData.boxes.length;
                 let boxes: BBox[];
-                let height = this.getCollisionHeight(cData, screenX, screenY);
+                let height = this.getCollisionHeight(cData);
 
                 if (boxCnt > 1) {
                     // map aligned

@@ -96,8 +96,8 @@ export class CollisionDebug {
                 w *= worldSize;
                 h *= worldSize;
             } else {
-                // collision detection phase 2 (projected screen-pixels)
-                const geo = map.pixelToGeo(box.minX + w, box.minY + h);
+                // collision detection phase 2 (projected screen-pixels), unprojected at the height the box was projected with
+                const geo = map.pixelToGeo(box.minX + w, box.minY + h, altitude);
                 coordinates[0] = geo.longitude;
                 coordinates[1] = geo.latitude;
 

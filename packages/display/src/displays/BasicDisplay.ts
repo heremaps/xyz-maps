@@ -978,10 +978,6 @@ abstract class Display {
     }
 
 
-    getTerrainHeightAtWorldXY(x: number, y: number): number | null {
-        return null;
-    }
-
     getTerrainPointHeight(lon: number, lat: number, terrainLayer?: TileLayer): number | null {
         return null;
     }
