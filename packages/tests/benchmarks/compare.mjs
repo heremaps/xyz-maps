@@ -19,6 +19,9 @@
 import {readFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
 
+// For intentional changes only: --allow-key-format-change ignores raw batch keys;
+// --allow-model-geometry-sharing allows descriptor changes and nonincreasing backing
+// storage for base Model/Terrain geometry. Grouping and content must still match.
 const args = process.argv.slice(2);
 const allowKeyFormatChange = args.includes('--allow-key-format-change');
 const allowModelGeometrySharing = args.includes('--allow-model-geometry-sharing');

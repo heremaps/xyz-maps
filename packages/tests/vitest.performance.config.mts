@@ -26,9 +26,9 @@ import {project} from './vitest/projects.mts';
 import {root, xyzShaderSources} from './vitest/plugins.mts';
 
 const base = project('display', 'test');
-const output = process.env.XYZ_BENCH_OUTPUT || 'dist/performance/buffers.json';
 const suite = process.env.XYZ_BENCH_SUITE || 'buffers';
-if (!['buffers', 'runtime'].includes(suite)) throw new Error(`Unknown XYZ_BENCH_SUITE: ${suite}`);
+if (!['buffers', 'runtime', 'line-clipping'].includes(suite)) throw new Error(`Unknown XYZ_BENCH_SUITE: ${suite}`);
+const output = process.env.XYZ_BENCH_OUTPUT || `dist/performance/${suite === 'line-clipping' ? suite : 'buffers'}.json`;
 if (suite === 'runtime' && !['chrome', 'chromium'].includes(process.env.XYZ_BROWSER || 'chrome')) {
     throw new Error('XYZ_BENCH_SUITE=runtime requires Chromium CDP for heap measurements');
 }
@@ -74,7 +74,7 @@ export default defineConfig({
     test: {
         ...base.test,
         name: 'buffer-performance',
-        include: [suite === 'runtime' ? 'benchmarks/runtime.spec.ts' : 'benchmarks/buffers.spec.ts'],
+        include: [`benchmarks/${suite}.spec.ts`],
         setupFiles: [],
         maxWorkers: 1,
         fileParallelism: false,
@@ -136,6 +136,7 @@ export default defineConfig({
                 async writeBufferBenchmark(_context, json: string) {
                     const report = {
                         schema: 1,
+                        suite,
                         commit: execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim(),
                         dirty: !!execFileSync('git', ['status', '--porcelain'], {encoding: 'utf8'}).trim(),
                         node: process.version,
@@ -150,16 +151,22 @@ export default defineConfig({
                     const file = path.resolve(output);
                     mkdirSync(path.dirname(file), {recursive: true});
                     writeFileSync(file, JSON.stringify(report, null, 2) + '\n');
-                    console.info(suite === 'runtime'
-                        ? 'Runtime measurements include actual GL calls and GPU-completed wall time; see JSON for samples and retained heap.'
-                        : 'Scenario | features | batches | buffers | draw groups | buffers by type | batches by type | draw groups by type | zIndex (batches/buffers/draws)');
-                    for (const result of suite === 'runtime' ? [] : report.results) {
-                        const {grouping} = result;
-                        console.info(`${result.kind} | ${result.count} | ${grouping.batches} | ${grouping.buffers} | ${
-                            grouping.drawGroups} | ${JSON.stringify(grouping.buffersByType)} | ${
-                            JSON.stringify(grouping.batchesByType)} | ${JSON.stringify(grouping.drawGroupsByType)} | ${
-                            Object.entries<{batches: number; buffers: number; drawGroups: number}>(grouping.byZIndex).map(([zIndex, partition]) =>
-                                `${zIndex}:${partition.batches}/${partition.buffers}/${partition.drawGroups}`).join(',')}`);
+                    if (suite === 'line-clipping') {
+                        for (const {kind, points, tileCount, medianUsPerTile} of report.results) {
+                            console.info(`${kind} (${points} points, ${tileCount} tiles): ${medianUsPerTile.toFixed(2)} us/tile (outline + inline)`);
+                        }
+                    } else if (suite === 'runtime') {
+                        console.info('Runtime measurements include actual GL calls and GPU-completed wall time; see JSON for samples and retained heap.');
+                    } else {
+                        console.info('Scenario | features | batches | buffers | draw groups | buffers by type | batches by type | draw groups by type | zIndex (batches/buffers/draws)');
+                        for (const result of report.results) {
+                            const {grouping} = result;
+                            console.info(`${result.kind} | ${result.count} | ${grouping.batches} | ${grouping.buffers} | ${
+                                grouping.drawGroups} | ${JSON.stringify(grouping.buffersByType)} | ${
+                                JSON.stringify(grouping.batchesByType)} | ${JSON.stringify(grouping.drawGroupsByType)} | ${
+                                Object.entries<{batches: number; buffers: number; drawGroups: number}>(grouping.byZIndex).map(([zIndex, partition]) =>
+                                    `${zIndex}:${partition.batches}/${partition.buffers}/${partition.drawGroups}`).join(',')}`);
+                        }
                     }
                     console.info(`Buffer benchmark report: ${file}`);
                 }

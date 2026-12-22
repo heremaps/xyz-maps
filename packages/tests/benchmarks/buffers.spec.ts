@@ -35,6 +35,10 @@ import {STYLE_MATRICES, FixtureStyle, StyleMatrixScenario, getStyleMatrix, isSty
 import {getBenchmarkBackend} from './commands';
 import type {ProfileMetrics, ProfileResult} from './commands';
 
+// Measures warm-resource CPU construction: task creation, style processing, geometry
+// and finalization. Release is timed separately; fixtures, scheduler waits, output
+// validation and drawing are excluded. Draw groups are not actual GPU draw calls.
+// XYZ_BENCH_SCENARIO selects a family, matrices, or legacy (workload 3 instead of 4).
 type Scenario = StyleMatrixScenario | 'points' | 'point-batches' | 'style-batches' | 'circle-color-batches' | 'circle-width-batches' | 'circle-style-matrix' | 'rectangles' | 'lines' | 'dashed-lines'
     | 'dynamic-lines' | 'lines-3d' | 'polygons' | 'polygon-outlines' | 'extrudes' | 'text' | 'icons'
     | 'boxes' | 'spheres' | 'vertical-lines' | 'heatmap' | 'model' | 'model-modes' | 'clipped-models'

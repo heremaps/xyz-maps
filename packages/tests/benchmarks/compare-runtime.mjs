@@ -19,6 +19,8 @@
 import {readFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
 
+// For intentional geometry sharing, --allow-model-geometry-sharing permits fewer
+// uploads or bytes for model-shared; framebuffer fingerprints and draw counts must match.
 const args = process.argv.slice(2);
 const allowSharing = args.includes('--allow-model-geometry-sharing');
 const files = args.filter((arg) => arg !== '--allow-model-geometry-sharing');

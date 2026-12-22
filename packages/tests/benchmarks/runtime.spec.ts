@@ -29,6 +29,10 @@ import {waitForViewportReady} from '../src/synchronization/viewport';
 import {getBenchmarkBackend} from './commands';
 import type {HeapUsage} from './commands';
 
+// Measures builder startup, process-wide retained V8 heap, and real viewport frames.
+// The gl.finish() measurement includes CPU submission and synchronization, not isolated
+// GPU execution time. Fixtures, resource waits, spies and framebuffer validation are untimed.
+
 declare const __XYZ_BENCH_WARMUP__: number;
 const FRAMES_PER_BATCH = 16;
 
