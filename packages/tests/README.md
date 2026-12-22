@@ -275,7 +275,7 @@ published declaration entry for compatibility with the existing `node` module re
 * Do not use `done` callbacks or `this.timeout()`, Vitest does not support them. Return a promise or use `async`.
 * A spec file must not import another spec file. Put shared helpers into `src/utils`.
 * Vitest does not check types. Run `pnpm run typecheck` for specs, helpers, browser setup and setup declarations
-  (`tsconfig.json`), plus strict checking of Node-side plugins, projects, configs and performance-comparator
+  (`tsconfig.specs.json`), plus strict checking of Node-side plugins, projects, configs and performance-comparator
   specs (`tsconfig.vitest.json`).
 * The imports `utils`, `editorUtils`, `displayUtils`, `coreUtils`, `triggerEvents` and `TestProviders` refer to `src/utils` and `src/TestProvider.ts`, see `vitest/projects.mts`.
 
