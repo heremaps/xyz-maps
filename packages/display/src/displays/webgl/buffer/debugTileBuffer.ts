@@ -55,20 +55,22 @@ type GridTileBuffer = GeometryBuffer & { setSize(size: number); };
 const createGridTileBuffer = (tileSize: number = 1, color: number[] = [1.0, 0.0, 0.0, 1.0], strokeWidth: number = 2): GridTileBuffer => {
     const lineBuffer = new LineBuffer();
     const {flexAttributes} = lineBuffer;
+    const coordinates = new Float32Array([0, 0, tileSize, 0, tileSize, tileSize, 0, tileSize, 0, 0]);
 
     addLineString(
         (flexAttributes.a_position as FlexAttribute).data,
         (flexAttributes.a_normal as FlexAttribute).data,
-        new Float32Array([0, 0, tileSize, 0, tileSize, tileSize, 0, tileSize, 0, 0]),
+        coordinates,
         new Float32Array([0, tileSize, 2 * tileSize, 3 * tileSize, 4 * tileSize]),
-        10,
+        coordinates.length,
         2,
         0,
         tileSize,
         false,
         'butt',
         'none',
-        strokeWidth
+        strokeWidth,
+        {offsets: [0, coordinates.length], length: 2}
     );
 
     const geoBuffer = lineBuffer.finalize('Line');

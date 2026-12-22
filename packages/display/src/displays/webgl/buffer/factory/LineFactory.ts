@@ -28,6 +28,7 @@ import {GraphicsDevice} from '../../device/GraphicsDevice';
 import {GeoJSONCoordinate as Coordinate, Tile} from '@here/xyz-maps-core';
 import {Expression} from '@here/xyz-maps-common';
 import type {BufferBatch} from './BufferBatch';
+import {ProjectedLine} from '../geometry/ProjectedLine';
 
 const TO_DEG = 180 / Math.PI;
 const DEFAULT_MIN_REPEAT = 256;
@@ -54,15 +55,10 @@ type PlacePointCallback = (
 
 export class LineFactory {
     private dashes: DashAtlas;
-    private pixels: Float32Array = EMPTY_SCRATCH; // projected coordinate cache
-    private length: number = 0; // length of coordinate cache
-    private dimensions: number; // dimensions of coordinate cache
+    private readonly line = new ProjectedLine();
     private rotationZ: Float32Array = EMPTY_SCRATCH; // cached horizontal rotation (degrees)
     private rotationY: Float32Array = EMPTY_SCRATCH; // cached vertical rotation (radians)
-    private lineLength: Float32Array = EMPTY_SCRATCH; // length from start to segment at index of the current projected line
     private collisions: CollisionData[];
-
-    private coordinateScale: number; // increase precision for tile scaling
 
     private readonly repeat: { [groupId: string]: DistanceGroup };
     private dId: string;
@@ -77,65 +73,11 @@ export class LineFactory {
         return this.repeat[this.dId];
     }
 
-    private projectLine(coordinates: Coordinate[], tile: Tile, tileSize: number): number {
-        const {coordinateScale} = this;
-        const minPointDistance = 1 / coordinateScale;
-        const minPointDistanceSq = minPointDistance * minPointDistance;
-
-        if (!this.length) {
-            let t = 0;
-            let pointCount = 0;
-            let lineLength = 0;
-            let lastX;
-            let lastY;
-            let lastZ;
-            const dimensions = typeof coordinates[0][2] == 'number' ? 3 : 2;
-            const hasZ = dimensions === 3;
-            const requiredPixels = coordinates.length * dimensions;
-            if (requiredPixels > this.pixels.length) {
-                this.pixels = new Float32Array(Math.max(requiredPixels, this.pixels.length * 2, 256));
-            }
-            if (coordinates.length > this.lineLength.length) {
-                const capacity = Math.max(coordinates.length, this.lineLength.length * 2, 128);
-                this.lineLength = new Float32Array(capacity);
-                this.rotationZ = new Float32Array(capacity);
-                this.rotationY = new Float32Array(capacity);
-            }
-            const {pixels} = this;
-
-            for (let c = 0, length = coordinates.length, x, y, z; c < length; c++) {
-                let coord = coordinates[c];
-                x = tile.lon2x(coord[0], tileSize);
-                y = tile.lat2y(coord[1], tileSize);
-                z = coord[2] || 0;
-
-                const dx = pointCount ? lastX - x : 0;
-                const dy = pointCount ? lastY - y : 0;
-                const distanceSq = dx * dx + dy * dy;
-
-                if (!pointCount || distanceSq >= minPointDistanceSq || (hasZ && z != lastZ)) {
-                    pixels[t++] = x;
-                    pixels[t++] = y;
-
-                    if (hasZ) {
-                        pixels[t++] = z;
-                    }
-
-                    if (pointCount) {
-                        lineLength += Math.sqrt(distanceSq);
-                    }
-
-                    this.lineLength[pointCount++] = lineLength;
-                    lastX = x;
-                    lastY = y;
-                    lastZ = z;
-                }
-            }
-
-            this.length = t;
-            this.dimensions = dimensions;
+    private ensureRotationCapacity(pointCount: number, capacity: number) {
+        if (this.rotationZ.length < pointCount) {
+            this.rotationZ = new Float32Array(capacity);
+            this.rotationY = new Float32Array(capacity);
         }
-        return this.length;
     }
 
     private placeCached(place: PlacePointCallback, tile: Tile, tileSize: number, applyRotation?: boolean) {
@@ -169,10 +111,7 @@ export class LineFactory {
     }
 
     initFeature(zoom: number, tileSize: number, distanceGroup?: string) {
-        // allow more precision in case tiles are getting zoomed very close (zoomlevel 20+)
-        this.coordinateScale = zoom >= 20 - Number(tileSize == 512) ? 100 : 1;
-        // clear projected coordinate cache
-        this.length = 0;
+        this.line.reset(zoom, tileSize);
         this.collisions = null;
 
         const {repeat} = this;
@@ -219,18 +158,18 @@ export class LineFactory {
             }
         }
 
-        this.projectLine(coordinates, tile, tileSize);
-
-        const {pixels, length, dimensions} = this;
-        const last = length - dimensions;
+        const {line} = this;
+        line.project(coordinates, tile);
+        const {pixels, lineLength, coordinateCount, dimensions} = line;
+        const last = coordinateCount - dimensions;
         const isRing = pixels[0] == pixels[last] && pixels[1] == pixels[last + 1];
 
         return addLineString(
             (groupBuffer.flexAttributes.a_position as FlexAttribute).data,
             (groupBuffer.flexAttributes.a_normal as FlexAttribute).data,
             pixels,
-            this.lineLength,
-            length,
+            lineLength,
+            coordinateCount,
             dimensions,
             altitude,
             tileSize,
@@ -238,6 +177,7 @@ export class LineFactory {
             strokeLinecap,
             strokeLinejoin,
             strokeWidth,
+            line.getRanges(),
             strokeDasharray && (groupBuffer.flexAttributes.a_lengthSoFar as FlexAttribute).data,
             isRing,
             offset,
@@ -264,7 +204,7 @@ export class LineFactory {
         relativeStop: number,
         placeFunc: PlacePointCallback
     ) {
-        this.projectLine(coordinates, tile, tileSize);
+        this.line.project(coordinates, tile);
 
         this.getDistanceGrp()?.setMinDistance(repeat == UNDEF ? DEFAULT_MIN_REPEAT : repeat);
 
@@ -304,8 +244,8 @@ export class LineFactory {
             }
         }
 
-        const {length, dimensions, lineLength} = this;
-        const totalLineLength = lineLength[length / dimensions - 1];
+        const {coordinateCount, dimensions, lineLength} = this.line;
+        const totalLineLength = lineLength[coordinateCount / dimensions - 1];
 
         return <number>offset * totalLineLength;
     }
@@ -326,10 +266,11 @@ export class LineFactory {
         relativeStop: number = 1.0,
         place: PlacePointCallback
     ) {
-        this.projectLine(coordinates, tile, tileSize);
+        this.line.project(coordinates, tile);
 
-        let {length, dimensions, lineLength} = this;
-        const totalLineLength = lineLength[length / dimensions - 1];
+        let {coordinateCount} = this.line;
+        const {dimensions, lineLength, pixels} = this.line;
+        const totalLineLength = lineLength[coordinateCount / dimensions - 1];
         let absStartPx = relativeStart * totalLineLength;
         let absStopPx = relativeStop * totalLineLength;
 
@@ -346,7 +287,7 @@ export class LineFactory {
         let lengthSoFar = 0;
         let prevLengthSoFar;
 
-        for (let i = 0, data = this.pixels; i < length; i += dimensions) {
+        for (let i = 0, data = pixels; i < coordinateCount; i += dimensions) {
             let x = data[i];
             let y = data[i + 1];
             let z = handleAltitude ? data[i + 2] : fixZ;
@@ -373,7 +314,7 @@ export class LineFactory {
 
                     if (absStartPx == absStopPx) {
                         // just a single point...so we can stop after point has been placed.
-                        length = null;
+                        coordinateCount = null;
                         absStopPx = null;
                     }
                     absStartPx = null;
@@ -398,7 +339,7 @@ export class LineFactory {
                     z -= (z0 - z) * relSegmentStop;
                 }
                 // stop after point has been placed...
-                length = null;
+                coordinateCount = null;
             }
 
 
@@ -455,8 +396,8 @@ export class LineFactory {
             return this.placeCached(place, tile, tileSize, isMapAligned);
         }
 
-        let {length, dimensions, lineLength} = this;
-        const totalLineLength = lineLength[length / dimensions - 1];
+        const {coordinateCount, dimensions, lineLength, pixels} = this.line;
+        const totalLineLength = lineLength[coordinateCount / dimensions - 1];
         // segment extension is limited to the complete line because from/to points
         // are interpolated and are not cached vertices.
         let fullLine = true;
@@ -478,10 +419,13 @@ export class LineFactory {
             absStopPx = relativeStop * totalLineLength;
             fullLine = false;
         }
-        const dim = this.dimensions;
+        const dim = dimensions;
         const checkCollisions = collisions && [];
-        const vLength = this.length / dim;
-        let coordinates = this.pixels;
+        const vLength = coordinateCount / dim;
+        if (checkCollisions) {
+            this.ensureRotationCapacity(vLength, lineLength.length);
+        }
+        const coordinates = pixels;
         let rotY = 0;
         let sqWidth = Math.pow(2 * offsetX + width, 2);
         // for optimal repeat distance the first label gets placed in the middle of the linestring.

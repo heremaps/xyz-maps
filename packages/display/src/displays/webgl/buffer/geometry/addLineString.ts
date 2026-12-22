@@ -18,6 +18,7 @@
  */
 
 import {FlexArray} from '../FlexArray';
+import type {LineRanges} from './ProjectedLine';
 
 export type Cap = 'round' | 'butt' | 'square';
 export type Join = 'round' | 'bevel' | 'miter' | 'none';
@@ -28,30 +29,6 @@ const CAP_SQUARE = 'square';
 const JOIN_MITER = 'miter';
 const JOIN_BEVEL = 'bevel';
 const SCALE = 8191;
-const TILE_CLIP_MARGIN = 16;
-
-enum OutCode {
-    INSIDE = 0, // 0000
-    LEFT = 1, // 0001
-    RIGHT = 2, // 0010
-    BOTTOM = 4, // 0100
-    TOP = 8 // 1000
-}
-
-const computeOutCode = (x: number, y: number, xmin: number, xmax: number, ymin: number, ymax: number): OutCode => {
-    let code = OutCode.INSIDE;
-    if (x < xmin) {
-        code |= OutCode.LEFT;
-    } else if (x > xmax) {
-        code |= OutCode.RIGHT;
-    }
-    if (y < ymin) {
-        code |= OutCode.BOTTOM;
-    } else if (y > ymax) {
-        code |= OutCode.TOP;
-    }
-    return code;
-};
 
 
 const normalize = (p: number[]) => {
@@ -155,6 +132,7 @@ const addLineString = (
     cap: Cap,
     join: Join,
     strokeWidth: number,
+    ranges: LineRanges,
     lengthToVertex?: FlexArray | false,
     isRing?: boolean,
     offset?: number,
@@ -163,14 +141,11 @@ const addLineString = (
 ): number => {
     strokeWidth *= .5;
 
-    const clipOnTileEdges = !!height;
-    const includeHeight = clipOnTileEdges;
+    const includeHeight = !!height;
     if (height === true && dimensions == 2) {
         height = 0;
     }
 
-    const tileMax = tileSize + TILE_CLIP_MARGIN;
-    const tileMin = -TILE_CLIP_MARGIN;
     const totalLineLength = lengthToSegments[vLength / dimensions - 1];
     let absStart = relStart * totalLineLength;
     let absStop = relStop * totalLineLength;
@@ -185,14 +160,11 @@ const addLineString = (
         absStart = absStop;
         absStop = flip;
     }
-    if (offset/* || height*/) {
+    if (offset) {
         cap = CAP_BUTT;
         // line offset currently only works with none or meter joins
         if (join != 'none') {
             join = JOIN_MITER;
-            // return addSegments(vertex, normal, coordinates, 0, vLength, tileSize,
-            //     cap, join, strokeWidth, lengthToVertex, length, absStart, absStop, offset
-            // );
         }
     }
 
@@ -206,108 +178,13 @@ const addLineString = (
         join = 'miter';
     }
 
-    let outCode0 = computeOutCode(coordinates[0], coordinates[1], tileMin, tileMax, tileMin, tileMax);
-    let segmentStartIndex = null;
-    let segmentStopIndex = null;
-    let outCode1;
-    let prevOutCode;
-    // let tileIntersection0;
-    // let tileIntersection1;
-
-    for (let i0 = 0, i1 = dimensions; i1 < vLength; i0 = i1, i1 += dimensions) {
-        let x0 = coordinates[i0];
-        let y0 = coordinates[i0 + 1];
-        let z0 = height === true ? coordinates[i0 + 2] : <number>height;
-
-        let x1 = coordinates[i1];
-        let y1 = coordinates[i1 + 1];
-        let z1 = height === true ? coordinates[i1 + 2] : <number>height;
-
-        outCode1 = prevOutCode = computeOutCode(x1, y1, tileMin, tileMax, tileMin, tileMax);
-
-        // based on Cohen–Sutherland clipping algorithm (https://en.wikipedia.org/wiki/Cohen%E2%80%93Sutherland_algorithm)
-        while (true) {
-            if (!(outCode0 | outCode1)) { // accept
-                if (segmentStartIndex == null) {
-                    segmentStartIndex = i0;
-                }
-                if (outCode1 !== prevOutCode) {
-                    // point0 still inside and point1 is now out of tile
-                    segmentStopIndex = i1;
-                }
-                break;
-            } else if (outCode0 & outCode1) {
-                // point0 and point1 are out of tile
-                break;
-            } else {
-                // if (segmentStartIndex == null || i0 < segmentStartIndex) {
-                //     segmentStartIndex = i0;
-                // }
-                let outCode = outCode0 || outCode1;
-                let a;
-                let x;
-                let y;
-                // calculate intersection with tile edge
-                if (outCode & OutCode.TOP) { // point is above the tile
-                    a = (tileMax - y0) / (y1 - y0);
-                    x = x0 + (x1 - x0) * a;
-                    y = tileMax;
-                } else if (outCode & OutCode.BOTTOM) { // point is below the tile
-                    a = (tileMin - y0) / (y1 - y0);
-                    x = x0 + (x1 - x0) * a;
-                    y = tileMin;
-                } else if (outCode & OutCode.RIGHT) { // point is to the right of tile
-                    a = (tileMax - x0) / (x1 - x0);
-                    y = y0 + (y1 - y0) * a;
-                    x = tileMax;
-                } else if (outCode & OutCode.LEFT) { // point is to the left of tile
-                    a = (tileMin - x0) / (x1 - x0);
-                    y = y0 + (y1 - y0) * a;
-                    x = tileMin;
-                }
-                let z = z0 + (z1 - z0) * a;
-                outCode = computeOutCode(x, y, tileMin, tileMax, tileMin, tileMax);
-
-                if (outCode0) {
-                    // point0 is out of tile
-                    outCode0 = outCode;
-                    x0 = x;
-                    y0 = y;
-                    z0 = z;
-                    // tileIntersection0 = [x,y,z];
-                } else {
-                    // point1 is out of tile
-                    outCode1 = outCode;
-                    x1 = x;
-                    y1 = y;
-                    z1 = z;
-                    // tileIntersection1 = [x,y,z];
-                }
-            }
-        }
-
-        if (segmentStartIndex != null && (segmentStopIndex != null || i1 == vLength - dimensions)) {
-            // geometry fully inside tile
-            segmentStopIndex ||= vLength - dimensions;
-
-            if (isRing) {
-                segmentStartIndex -= dimensions;
-            }
-            // const capStart = tileIntersection0 ? 'butt' : cap;
-            // const capStop = tileIntersection1 ? 'butt' : cap;
-            addSegments(vertex, dimensions, normal, coordinates, includeHeight,
-                height, lengthToSegments, vLength, segmentStartIndex, segmentStopIndex + dimensions,
-                tileSize, removeTileBounds, cap, cap, join, strokeWidth, lengthToVertex, absStart, absStop, offset, isRing
-                // tileIntersection0,
-                // tileIntersection1
-            );
-            segmentStartIndex = null;
-            segmentStopIndex = null;
-            // tileIntersection0 = null;
-            // tileIntersection1 = null;
-        }
-
-        outCode0 = prevOutCode;
+    const {offsets} = ranges;
+    for (let i = 0; i < ranges.length; i += 2) {
+        const start = isRing ? offsets[i] - dimensions : offsets[i];
+        addSegments(vertex, dimensions, normal, coordinates, includeHeight,
+            height, lengthToSegments, vLength, start, offsets[i + 1],
+            tileSize, removeTileBounds, cap, cap, join, strokeWidth, lengthToVertex, absStart, absStop, offset, isRing
+        );
     }
 
     return vertex.length;
