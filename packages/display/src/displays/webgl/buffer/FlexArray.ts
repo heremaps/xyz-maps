@@ -64,7 +64,7 @@ export class FlexArray implements SimpleArray<number> {
         return this.length;
     }
 
-    reserve(size: number) {
+    reserve(size: number): TypedArray {
         const {data} = this;
         const free = this.size - this.length;
         const needed = size - free;
@@ -76,6 +76,7 @@ export class FlexArray implements SimpleArray<number> {
                 this.data.set(data);
             }
         }
+        return this.data;
     }
 
     trim(): TypedArray {

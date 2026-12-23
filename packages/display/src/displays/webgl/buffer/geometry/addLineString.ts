@@ -31,36 +31,167 @@ const JOIN_BEVEL = 'bevel';
 const SCALE = 8191;
 
 
+const inverseLength = (x: number, y: number) => {
+    const lengthSq = x * x + y * y;
+    return lengthSq > 0 ? 1 / Math.sqrt(lengthSq) : 1;
+};
+
 const normalize = (p: number[]) => {
-    let x = p[0];
-    let y = p[1];
-    let len = x * x + y * y;
-    if (len > 0) {
-        len = 1 / Math.sqrt(len);
-        // len = 127 / Math.sqrt(len);
-        // len = SCALE / Math.sqrt(len);
-        // len = 32767 / Math.sqrt(len);
-        p[0] = x * len;
-        p[1] = y * len;
+    const scale = inverseLength(p[0], p[1]);
+    if (scale !== 1) {
+        p[0] *= scale;
+        p[1] *= scale;
     }
     return p;
 };
 
+const sameEdge = (edge: number[], data: ArrayLike<number>, offset = 0) =>
+    edge[0] === data[offset] && edge[1] === data[offset + 1];
+
+function appendQuad2D(out: FlexArray, x1: number, y1: number, x2: number, y2: number): number {
+    const start = out.length;
+    const data = out.reserve(12);
+
+    // Keep A, B, A / A, B, B in sync with the endpoint updates when extending the quad.
+    data[start] = data[start + 4] = data[start + 6] = x1;
+    data[start + 1] = data[start + 5] = data[start + 7] = y1;
+    data[start + 2] = data[start + 8] = data[start + 10] = x2;
+    data[start + 3] = data[start + 9] = data[start + 11] = y2;
+    out.length = start + 12;
+    return start;
+}
+
+function appendQuad3D(out: FlexArray, x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): void {
+    const start = out.length;
+    const data = out.reserve(18);
+
+    data[start] = data[start + 6] = data[start + 9] = x1;
+    data[start + 1] = data[start + 7] = data[start + 10] = y1;
+    data[start + 2] = data[start + 8] = data[start + 11] = z1;
+    data[start + 3] = data[start + 12] = data[start + 15] = x2;
+    data[start + 4] = data[start + 13] = data[start + 16] = y2;
+    data[start + 5] = data[start + 14] = data[start + 17] = z2;
+    out.length = start + 18;
+}
+
+function appendTriangleAt(out: FlexArray, x: number, y: number, z: false | number): void {
+    const start = out.length;
+    if (z === false) {
+        const data = out.reserve(6);
+        data[start] = data[start + 2] = data[start + 4] = x;
+        data[start + 1] = data[start + 3] = data[start + 5] = y;
+        out.length = start + 6;
+    } else {
+        const data = out.reserve(9);
+        data[start] = data[start + 3] = data[start + 6] = x;
+        data[start + 1] = data[start + 4] = data[start + 7] = y;
+        data[start + 2] = data[start + 5] = data[start + 8] = z;
+        out.length = start + 9;
+    }
+}
+
+function appendQuadNormals(
+    out: FlexArray,
+    p1Up: number[], p1Down: number[], p2Up: number[], p2Down: number[],
+    nUp: number[], nDown: number[]
+): number {
+    const start = out.length;
+    const data = out.reserve(24);
+
+    // Same vertex order as appendQuad2D: 1up, 2down, 1down / 1up, 2up, 2down.
+    data[start] = data[start + 12] = p1Up[0];
+    data[start + 1] = data[start + 13] = p1Up[1];
+    data[start + 4] = data[start + 20] = p2Down[0];
+    data[start + 5] = data[start + 21] = p2Down[1];
+    data[start + 8] = p1Down[0];
+    data[start + 9] = p1Down[1];
+    data[start + 16] = p2Up[0];
+    data[start + 17] = p2Up[1];
+
+    data[start + 2] = data[start + 14] = data[start + 18] = nUp[0];
+    data[start + 3] = data[start + 15] = data[start + 19] = nUp[1];
+    data[start + 6] = data[start + 10] = data[start + 22] = nDown[0];
+    data[start + 7] = data[start + 11] = data[start + 23] = nDown[1];
+    out.length = start + 24;
+    return start;
+}
+
+function appendRoundNormals(out: FlexArray, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void {
+    const start = out.length;
+    const data = out.reserve(12);
+
+    // The extrusion and antialiasing normals are the same at each vertex.
+    data[start] = data[start + 2] = x1;
+    data[start + 1] = data[start + 3] = y1;
+    data[start + 4] = data[start + 6] = x2;
+    data[start + 5] = data[start + 7] = y2;
+    data[start + 8] = data[start + 10] = x3;
+    data[start + 9] = data[start + 11] = y3;
+    out.length = start + 12;
+}
+
+function appendTriangleNormals(
+    out: FlexArray,
+    x1: number, y1: number, ax1: number, ay1: number,
+    x2: number, y2: number, ax2: number, ay2: number,
+    x3: number, y3: number, ax3: number, ay3: number
+): void {
+    const start = out.length;
+    const data = out.reserve(12);
+    data[start] = x1;
+    data[start + 1] = y1;
+    data[start + 2] = ax1;
+    data[start + 3] = ay1;
+    data[start + 4] = x2;
+    data[start + 5] = y2;
+    data[start + 6] = ax2;
+    data[start + 7] = ay2;
+    data[start + 8] = x3;
+    data[start + 9] = y3;
+    data[start + 10] = ax3;
+    data[start + 11] = ay3;
+    out.length = start + 12;
+}
+
+function appendFallbackJoinNormals(out: FlexArray, first: number[], second: number[], anX: number, anY: number): void {
+    const start = out.length;
+    const data = out.reserve(12);
+    data[start] = data[start + 1] = data[start + 2] = data[start + 3] = 0;
+    data[start + 4] = first[0];
+    data[start + 5] = first[1];
+    data[start + 6] = data[start + 10] = anX;
+    data[start + 7] = data[start + 11] = anY;
+    data[start + 8] = second[0];
+    data[start + 9] = second[1];
+    out.length = start + 12;
+}
+
+function appendTriangleDistance(out: FlexArray, distance: number): void {
+    const start = out.length;
+    const data = out.reserve(3);
+    data[start] = data[start + 1] = data[start + 2] = distance;
+    out.length = start + 3;
+}
+
+function appendQuadDistances(out: FlexArray, from: number, to: number): void {
+    const start = out.length;
+    const data = out.reserve(6);
+    data[start] = data[start + 2] = data[start + 3] = from;
+    data[start + 1] = data[start + 4] = data[start + 5] = to;
+    out.length = start + 6;
+}
+
 const addCap = (cap: Cap, x: number, y: number, z: false | number, nx: number, ny: number, vertex: FlexArray, normal: FlexArray, dir = 1) => {
     if (cap == CAP_JOIN_ROUND) {
-        if (z === false) {
-            vertex.push(x, y, x, y, x, y);
-        } else {
-            vertex.push(x, y, z, x, y, z, x, y, z);
-        }
+        appendTriangleAt(vertex, x, y, z);
 
         nx *= Math.SQRT2 * dir;
         ny *= Math.SQRT2 * dir;
 
-        normal.push(
-            nx << 1 | 0, ny << 1 | 1, nx << 1 | 0, ny << 1 | 1, // p1.1
-            nx << 1 | 1, ny << 1 | 0, nx << 1 | 1, ny << 1 | 0, // p1.2
-            ny << 1 | 1, nx << 1 | 1, ny << 1 | 1, nx << 1 | 1 // p1.0
+        appendRoundNormals(normal,
+            nx << 1 | 0, ny << 1 | 1, // p1.1
+            nx << 1 | 1, ny << 1 | 0, // p1.2
+            ny << 1 | 1, nx << 1 | 1 // p1.0
         );
     } else if (cap == CAP_SQUARE) {
         // -----------
@@ -70,20 +201,21 @@ const addCap = (cap: Cap, x: number, y: number, z: false | number, nx: number, n
         // |       \ |
         // -----------
         if (z === false) {
-            vertex.push(x, y, x, y, x, y, x, y, x, y, x, y);
+            appendQuad2D(vertex, x, y, x, y);
         } else {
-            vertex.push(x, y, z, x, y, z, x, y, z, x, y, z, x, y, z, x, y, z);
+            appendQuad3D(vertex, x, y, z, x, y, z);
         }
 
 
         let sqNx = ny - nx;
         let sqNy = nx + ny;
 
-        normal.push(
+        appendTriangleNormals(normal,
             nx << 1 | 0, ny << 1 | 1, 0, 0, // p1.2
             sqNy << 1 | 1, sqNx << 1 | 0, 0, 0, // p1.0
-            nx << 1 | 1, ny << 1 | 0, 0, 0, // p1.1
-
+            nx << 1 | 1, ny << 1 | 0, 0, 0 // p1.1
+        );
+        appendTriangleNormals(normal,
             sqNx << 1 | 1, sqNy << 1 | 1, nx << 1 | 1, ny << 1 | 1, // p1.0
             sqNy << 1 | 1, sqNx << 1 | 0, nx << 1 | 1, ny << 1 | 1, // p1.0
             nx << 1 | 0, ny << 1 | 1, 0, 0 // p1.2
@@ -183,7 +315,7 @@ const addLineString = (
         const start = isRing ? offsets[i] - dimensions : offsets[i];
         addSegments(vertex, dimensions, normal, coordinates, includeHeight,
             height, lengthToSegments, vLength, start, offsets[i + 1],
-            tileSize, removeTileBounds, cap, cap, join, strokeWidth, lengthToVertex, absStart, absStop, offset, isRing
+            tileSize, removeTileBounds, cap, cap, join, strokeWidth, lengthToVertex || undefined, absStart, absStop, offset, isRing
         );
     }
 
@@ -207,13 +339,11 @@ const addSegments = (
     capStop: Cap,
     join: Join,
     strokeWidth: number,
-    lengthToVertex: FlexArray | false,
+    lengthToVertex: FlexArray | undefined,
     absStart?: number,
     absStop?: number,
     offset?: number,
-    isRing?: boolean,
-    firstCoord?: number[],
-    lastCoord?: number[]
+    isRing?: boolean
 ) => {
     let i0 = start;
     let lengthSoFar = 0;
@@ -228,11 +358,6 @@ const addSegments = (
     let x1 = coordinates[i0];
     let y1 = coordinates[i0 + 1];
     let z1 = height === true ? coordinates[i0 + 2] : <number>height;
-
-    if (firstCoord) {
-        [x1, y1, z1] = firstCoord;
-    }
-
 
     let vLength = end;
     let prevNUp;
@@ -256,18 +381,23 @@ const addSegments = (
     let p1Down;
     let p2Down;
     let prevBisectorExceeds;
-    let prevBisectorLength = 0;
     let prevLeft;
-    let nextDx = null;
-    let nextDy = null;
-    let nextNx = null;
-    let nextNy = null;
+    let prevCollinear = false;
+    const omitStraightJoins = !includeHeight && (join === CAP_JOIN_ROUND || join === JOIN_BEVEL);
+    const mergeStraightQuads = omitStraightJoins && !lengthToVertex && !offset &&
+        !isRing && !removeTileBounds && !absStart && !absStop;
+    let quadPosition = -1;
+    let quadNormal = -1;
+    // Reuse the join's lookahead normal for the next segment in 2D.
+    const reuseNormal = !includeHeight;
+    const needsLookahead = reuseNormal || join !== 'none';
+    let lookaheadEndIndex = -1;
+    let nextNx = 0;
+    let nextNy = 0;
     let first = null;
     let prevX2 = null;
     let prevY2 = null;
     let prevZ2 = null;
-    let prevJoin;
-    let n;
 
     if (absStop && absStop < lengthSoFar) {
         // we can skip because of absolute stop.
@@ -282,27 +412,26 @@ const addSegments = (
         let last = !isRing && c == vLength - dimensions;
         // console.log(c,'last?',last);
 
-        let nextNormal = null;
         let bisectorExceeds = false;
         let left;
-        let bisectorLength;
+        let collinear = false;
 
-        if (last && lastCoord) {
-            [x2, y2, z2] = lastCoord;
-        } else {
-            x2 = coordinates[c];
-            y2 = coordinates[c + 1];
-            z2 = height === true ? coordinates[c + 2] : <number>height;
-        }
+        x2 = coordinates[c];
+        y2 = coordinates[c + 1];
+        z2 = height === true ? coordinates[c + 2] : <number>height;
 
         curJoin = join;
 
         dx = x1 - x2;
         dy = y1 - y2;
-
-        n = normalize([dx, dy]);
-        nx = n[1];
-        ny = n[0];
+        if (lookaheadEndIndex === c) {
+            nx = nextNx;
+            ny = nextNy;
+        } else {
+            const scale = inverseLength(dx, dy);
+            nx = dy * scale;
+            ny = dx * scale;
+        }
 
         first = first == null;
 
@@ -390,27 +519,28 @@ const addSegments = (
         //          p1.2                        p2.2
 
 
-        if (!last) {
-            const j = c % (totalLineCoords - dimensions) + dimensions;
-            const x3 = coordinates[j];
-            const y3 = coordinates[j + 1];
-
-            nextDx = x2 - x3;
-            nextDy = y2 - y3;
-
-            nextNormal = normalize([nextDx, nextDy]);
-            nextNx = nextNormal[1];
-            nextNy = nextNormal[0];
+        if (!last && needsLookahead) {
+            const j = c + dimensions < totalLineCoords ? c + dimensions : dimensions;
+            const nextDx = x2 - coordinates[j];
+            const nextDy = y2 - coordinates[j + 1];
+            const scale = inverseLength(nextDx, nextDy);
+            nextNx = nextDy * scale;
+            nextNy = nextDx * scale;
+            if (reuseNormal) {
+                // The lookahead normally becomes the next segment, except at the ring wrap.
+                lookaheadEndIndex = j;
+            }
 
             ex = nextNx + nx;
             ey = -nextNy - ny;
 
-            left = dx * nextDy - dy * nextDx < 0;
+            const turn = dx * nextDy - dy * nextDx;
+            left = turn < 0;
+            collinear = omitStraightJoins && turn === 0;
             // left = -nx * nextDx + ny * nextDy <0;
 
-            let bisector = [ex, ey];
             // dot product
-            bisectorLength = 1 / (bisector[0] * nx - bisector[1] * ny);
+            const bisectorLength = 1 / (ex * nx - ey * ny);
 
             if (bisectorLength == Infinity) {
                 // parallel
@@ -433,19 +563,20 @@ const addSegments = (
                 }
                 // if (bisectorLength > 2) {
                 if (bisectorLength > 2) {
-                    [ex, ey] = normalize(bisector);
-                    ex *= 2;
-                    ey *= 2;
+                    const scale = inverseLength(ex, ey);
+                    ex = ex * scale * 2;
+                    ey = ey * scale * 2;
                 } else {
-                    // console.log('bisectorExceeds', ex, ey, b);
-                    ex = bisector[0] * bisectorLength;
-                    ey = bisector[1] * bisectorLength;
+                    ex *= bisectorLength;
+                    ey *= bisectorLength;
                 }
             }
             ex *= -SCALE;
             ey *= -SCALE;
         }
 
+        const unitNx = nx;
+        const unitNy = ny;
         nx *= SCALE;
         ny *= SCALE;
 
@@ -465,6 +596,7 @@ const addSegments = (
         // p2Up = [-nx << 1 | 1, nUp[1]];
 
         if (!skipSegment) {
+            let skipJoin = false;
             if (join != 'none') {
                 if (!last && curJoin == JOIN_MITER && vLength > 2 * dimensions /** 4**/) {
                     p2Down = [ex << 1 | 0, ey << 1 | 0];
@@ -496,7 +628,7 @@ const addSegments = (
                             aEy *= -1;
                         }
 
-                        let s = n[0] * aEx + n[1] * aEy;
+                        let s = unitNy * aEx + unitNx * aEy;
 
                         if (length < s) {
                             bisectorExceeds = true;
@@ -511,7 +643,6 @@ const addSegments = (
 
                 // if (hasZ && join == JOIN_BEVEL) {
                 // if (!bisectorExceeds && z1 != z2 && join == JOIN_BEVEL && !last ) {
-                //     console.log(bisectorExceeds, 'first???', first, 'last', last, c, 'left', left, z1, z2, z3);
                 //     if (left) {
                 //         const _p2Down = [(ex + 2 * nx) << 1 | 1, (ey - 2 * ny) << 1 | 1];
                 //         // const _p2Up = [(ex + 2 * nx) << 1 | 0, (ey - 2 * ny) << 1 | 0];
@@ -534,39 +665,37 @@ const addSegments = (
                 //     vertex.push(x2, y2, z2, x2, y2, z2, x2, y2, z2);
                 // }
 
-
-                // console.log(c,first,last,'lengthSoFar',lengthSoFar);
-
-                if ((!first || last) && lengthSoFar) {
+                // There is no gap to fill when straight segments meet at the same edges.
+                skipJoin = !first && prevCollinear && !prevBisectorExceeds &&
+                    nUp[0] === prevNUp[0] && nUp[1] === prevNUp[1];
+                if ((!first || last) && lengthSoFar && !skipJoin) {
                     if (join == CAP_JOIN_ROUND) {
                         if (prevLeft) {
                             // Cone
                             // 1---2
                             //  \ /
                             //   3
-                            normal.push(
-                                prevNDown[0], prevNDown[1], prevNDown[0], prevNDown[1],
-                                p1Down[0], p1Down[1], p1Down[0], p1Down[1],
-                                prevEx << 1 | 0, prevEy << 1 | 0, prevEx << 1 | 0, prevEy << 1 | 0
+                            appendRoundNormals(normal,
+                                prevNDown[0], prevNDown[1],
+                                p1Down[0], p1Down[1],
+                                prevEx << 1 | 0, prevEy << 1 | 0
                             );
                         } else {
                             // Cone
                             //   1
                             //  / \
                             // 3---2
-                            normal.push(
-                                prevEx << 1 | 1, prevEy << 1 | 1, prevEx << 1 | 1, prevEy << 1 | 1,
-                                p1Up[0], p1Up[1], p1Up[0], p1Up[1],
-                                prevNUp[0], prevNUp[1], prevNUp[0], prevNUp[1]
+                            appendRoundNormals(normal,
+                                prevEx << 1 | 1, prevEy << 1 | 1,
+                                p1Up[0], p1Up[1],
+                                prevNUp[0], prevNUp[1]
                             );
                         }
 
-                        if (includeHeight) {
-                            vertex.push(prevX2, prevY2, prevZ2, prevX2, prevY2, prevZ2, prevX2, prevY2, prevZ2);
-                        } else {
-                            vertex.push(prevX2, prevY2, prevX2, prevY2, prevX2, prevY2);
+                        appendTriangleAt(vertex, prevX2, prevY2, includeHeight && prevZ2);
+                        if (lengthToVertex !== undefined) {
+                            appendTriangleDistance(lengthToVertex, prevLengthSoFar);
                         }
-                        (lengthToVertex as FlexArray)?.push(prevLengthSoFar, prevLengthSoFar, prevLengthSoFar);
                     }
 
                     if (!first) {
@@ -582,13 +711,13 @@ const addSegments = (
                                     // 3---2
                                     if (join == JOIN_BEVEL) {
                                         // allow antialias for bevel join
-                                        normal.push(
+                                        appendTriangleNormals(normal,
                                             prevEx << 1 | 1, prevEy << 1 | 1, an[0] << 1 | 1, an[1] << 1 | 1,
                                             p1Down[0], p1Down[1], an[0] << 1 | 0, an[1] << 1 | 0,
                                             prevNDown[0], prevNDown[1], an[0] << 1 | 0, an[1] << 1 | 0
                                         );
                                     } else {
-                                        normal.push(
+                                        appendTriangleNormals(normal,
                                             prevEx << 1 | 1, prevEy << 1 | 1, an[0] << 1 | 1, an[1] << 1 | 1,
                                             p1Down[0], p1Down[1], p1Down[0], p1Down[1],
                                             prevNDown[0], prevNDown[1], prevNDown[0], prevNDown[1]
@@ -600,13 +729,13 @@ const addSegments = (
                                     //   2
                                     if (join == JOIN_BEVEL) {
                                         // allow antialias for bevel join
-                                        normal.push(
+                                        appendTriangleNormals(normal,
                                             p1Up[0], p1Up[1], an[0] << 1 | 1, an[1] << 1 | 1,
                                             prevEx << 1 | 0, prevEy << 1 | 0, an[0] << 1 | 0, an[1] << 1 | 0,
                                             prevNUp[0], prevNUp[1], an[0] << 1 | 1, an[1] << 1 | 1
                                         );
                                     } else {
-                                        normal.push(
+                                        appendTriangleNormals(normal,
                                             p1Up[0], p1Up[1], p1Up[0], p1Up[1],
                                             prevEx << 1 | 0, prevEy << 1 | 0, an[0] << 1 | 0, an[1] << 1 | 0,
                                             prevNUp[0], prevNUp[1], prevNUp[0], prevNUp[1]
@@ -614,12 +743,10 @@ const addSegments = (
                                     }
                                 }
 
-                                if (includeHeight) {
-                                    vertex.push(prevX2, prevY2, prevZ2, prevX2, prevY2, prevZ2, prevX2, prevY2, prevZ2);
-                                } else {
-                                    vertex.push(prevX2, prevY2, prevX2, prevY2, prevX2, prevY2);
+                                appendTriangleAt(vertex, prevX2, prevY2, includeHeight && prevZ2);
+                                if (lengthToVertex !== undefined) {
+                                    appendTriangleDistance(lengthToVertex, prevLengthSoFar);
                                 }
-                                (lengthToVertex as FlexArray)?.push(prevLengthSoFar, prevLengthSoFar, prevLengthSoFar);
 
                                 // if (hasZ && join == JOIN_BEVEL) {
                                 // if (z1 != z2 && join == JOIN_BEVEL) {
@@ -680,72 +807,39 @@ const addSegments = (
                             anX = anX << 1 | 1;
                             anY = anY << 1 | 1;
 
-                            if (prevLeft) {
-                                normal.push(
-                                    0, 0, 0, 0,
-                                    nDown[0], nDown[1], anX, anY,
-                                    prevNDown[0], prevNDown[1], anX, anY
-                                );
-                            } else {
-                                normal.push(
-                                    0, 0, 0, 0,
-                                    prevNUp[0], prevNUp[1], anX, anY,
-                                    nUp[0], nUp[1], anX, anY
-                                );
-                            }
+                            appendFallbackJoinNormals(normal,
+                                prevLeft ? nDown : prevNUp,
+                                prevLeft ? prevNDown : nUp,
+                                anX,
+                                anY
+                            );
 
-                            if (includeHeight) {
-                                vertex.push(prevX2, prevY2, prevZ2, prevX2, prevY2, prevZ2, prevX2, prevY2, prevZ2);
-                            } else {
-                                vertex.push(prevX2, prevY2, prevX2, prevY2, prevX2, prevY2);
+                            appendTriangleAt(vertex, prevX2, prevY2, includeHeight && prevZ2);
+                            if (lengthToVertex !== undefined) {
+                                appendTriangleDistance(lengthToVertex, prevLengthSoFar);
                             }
-                            (lengthToVertex as FlexArray)?.push(prevLengthSoFar, prevLengthSoFar, prevLengthSoFar);
                         }
                     }
                 }
             }
 
 
-            normal.push(
-                // 1up -> 2down -> 1down
-                //
-                // 1
-                // | >.
-                // 1  2
-                p1Up[0], p1Up[1], nUp[0], nUp[1],
-                p2Down[0], p2Down[1], nDown[0], nDown[1],
-                p1Down[0], p1Down[1], nDown[0], nDown[1],
-                // 1up -> 2up -> 2down
-                //
-                // 1  2
-                // °< |
-                //    2
-                p1Up[0], p1Up[1], nUp[0], nUp[1],
-                p2Up[0], p2Up[1], nUp[0], nUp[1],
-                p2Down[0], p2Down[1], nDown[0], nDown[1]
-            );
-
-            // add vertex data
-            if (includeHeight) {
-                vertex.push(
-                    x1, y1, z1,
-                    x2, y2, z2,
-                    x1, y1, z1,
-
-                    x1, y1, z1,
-                    x2, y2, z2,
-                    x2, y2, z2
-                );
+            if (mergeStraightQuads && skipJoin && quadPosition >= 0 &&
+                sameEdge(nUp, p1Up) && sameEdge(nDown, p1Down) && sameEdge(nUp, p2Up) && sameEdge(nDown, p2Down) &&
+                sameEdge(nUp, normal.data, quadNormal) && sameEdge(nDown, normal.data, quadNormal + 4) &&
+                sameEdge(nDown, normal.data, quadNormal + 8) && sameEdge(nUp, normal.data, quadNormal + 16)
+            ) {
+                // Both quads have the same edges; move the three copies of the old endpoint.
+                const positions = vertex.data;
+                positions[quadPosition + 2] = positions[quadPosition + 8] = positions[quadPosition + 10] = x2;
+                positions[quadPosition + 3] = positions[quadPosition + 9] = positions[quadPosition + 11] = y2;
             } else {
-                vertex.push(
-                    x1, y1,
-                    x2, y2,
-                    x1, y1,
-
-                    x1, y1,
-                    x2, y2,
-                    x2, y2
-                );
+                quadNormal = appendQuadNormals(normal, p1Up, p1Down, p2Up, p2Down, nUp, nDown);
+                if (includeHeight) {
+                    appendQuad3D(vertex, x1, y1, z1, x2, y2, z2);
+                } else {
+                    quadPosition = appendQuad2D(vertex, x1, y1, x2, y2);
+                }
             }
 
             if (first) {
@@ -756,10 +850,9 @@ const addSegments = (
                 addCap(capStop, x2, y2, includeHeight && z2, -nx, -ny, vertex, normal);
             }
 
-            (lengthToVertex as FlexArray)?.push(
-                prevLengthSoFar, lengthSoFar, prevLengthSoFar,
-                prevLengthSoFar, lengthSoFar, lengthSoFar
-            );
+            if (lengthToVertex !== undefined) {
+                appendQuadDistances(lengthToVertex, prevLengthSoFar, lengthSoFar);
+            }
         }
 
         skipSegment = false;
@@ -779,8 +872,7 @@ const addSegments = (
 
         prevLeft = left;
         prevBisectorExceeds = bisectorExceeds;
-        prevBisectorLength = bisectorLength;
-        prevJoin = curJoin;
+        prevCollinear = collinear;
     }
 };
 

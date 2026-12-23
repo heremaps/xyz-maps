@@ -49,6 +49,28 @@ function withProjectedLine(check: (line: ProjectedLine, tile: Tile) => void) {
 
 afterEach(() => vi.restoreAllMocks());
 
+describe('2D line joins', () => {
+    it.each(['round', 'bevel'] as const)('merges straight %s sections but keeps turns, reversals and caps', (join) => {
+        withLineFactory((factory, tile) => {
+            const triangles = (coordinates: GeoJSONCoordinate[], stop?: number) => {
+                const batch: BufferBatch<'Line'> = {
+                    type: 'Line', zLayer: 0, depthTest: false, collision: false, resolvedStyle: null
+                };
+                factory.initFeature(14, 256);
+                return factory.createLine(coordinates, batch, tile, 256, false, null, 'round', join, 8, false, undefined, undefined, stop) / 6;
+            };
+
+            expect(triangles([[20, 40], [50, 40], [70, 40], [110, 40]])).toBe(4);
+            expect(triangles([[10, 16], [22, 32], [34, 48], [58, 80]])).toBe(4);
+            expect(triangles([[20, 40], [50, 40], [70, 40], [110, 40]], 0.9)).toBe(8);
+            expect(triangles([[10, 60], [20, 40], [40, 40], [60, 40], [80, 40], [100, 40], [120, 40], [140, 55]]))
+                .toBe(join === 'round' ? 16 : 14);
+            expect(triangles([[20, 40], [50, 40], [80, 40.125]])).toBe(join === 'round' ? 8 : 7);
+            expect(triangles([[20, 40], [70, 40], [40, 40]])).toBe(join === 'round' ? 8 : 7);
+        });
+    });
+});
+
 describe('Reusable line projection storage', () => {
     it('does not reserve scratch bytes until a line needs projection', () => {
         withProjectedLine((line) => {

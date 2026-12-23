@@ -42,6 +42,13 @@ function roadCases() {
             return [lon, lat, 80 + Math.round(28 * Math.sin(x * Math.PI / 2) + 32 * y)];
         })
     );
+    const grid = Array.from({length: 24}, (_, road) => ({
+        coordinates: Array.from({length: 17}, (_, point) => {
+            const along = 0.05 + 0.9 * point / 16;
+            const across = (road % 12 + 1) / 13;
+            return road < 12 ? cityPoint(along, across) : cityPoint(across, along);
+        })
+    }));
     const mountain = [
         // A flat approach and successive switchbacks up to the pass.
         [[0.06, 0.18, 360], [0.14, 0.18, 360], [0.24, 0.19, 360], [0.39, 0.2, 370],
@@ -59,7 +66,8 @@ function roadCases() {
     return [
         {kind: 'mixed-streets', tiles: [tile], roads: elevate(mixedStreets(cityPoint))},
         {kind: 'connected-streets', tiles, roads: elevate(connectedStreets(cityPoint))},
-        {kind: 'mountain-pass', tiles: [tile], roads: mountain}
+        {kind: 'mountain-pass', tiles: [tile], roads: mountain},
+        {kind: 'straight-streets', tiles: [tile], roads: elevate(grid)}
     ];
 }
 
@@ -95,12 +103,12 @@ async function fingerprint(attribute: FlexArray) {
 }
 
 // Times addLineString with preprojected roads, precomputed tile ranges and reused output capacity.
-// The street fixtures are shared with line-label-placement; the mountain pass adds ramps and switchbacks.
+// Shared label-placement fixtures cover mixed and connected streets; the mountain pass and grid stress grades and straight joins.
 // Elevated lines currently use butt caps and no joins, so compare each scenario to its own baseline.
 // Review any changes to per-tile vertex counts or fingerprints before replacing a baseline.
-// From the repo root, use a separate profile to keep any baseline from the original fixtures:
-// pnpm -C packages/tests bench baseline line-triangulation --profile street-network
-// pnpm -C packages/tests bench compare line-triangulation --profile street-network
+// From the repo root, use a separate profile to keep any baseline from before merging straight sections:
+// pnpm -C packages/tests bench baseline line-triangulation --profile street-network-merged
+// pnpm -C packages/tests bench compare line-triangulation --profile street-network-merged
 it('measures triangulation of planar and elevated roads in a tile', async () => {
     const results = [];
     for (const {kind, tiles, roads} of roadCases()) {
@@ -144,6 +152,6 @@ it('measures triangulation of planar and elevated roads in a tile', async () => 
         }
     }
     await commands.writeBufferBenchmark(JSON.stringify({
-        browser: navigator.userAgent, workload: 2, warmupBatches: __XYZ_BENCH_WARMUP__, results
+        browser: navigator.userAgent, workload: 3, warmupBatches: __XYZ_BENCH_WARMUP__, results
     }));
 });

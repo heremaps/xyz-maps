@@ -3,6 +3,18 @@ import {FlexArray} from '../../../display/src/displays/webgl/buffer/FlexArray';
 import {ModelBuffer} from '../../../display/src/displays/webgl/buffer/types/ModelBuffer';
 
 describe('FlexArray capacity and writes', () => {
+    it('returns the active backing array without changing the logical length', () => {
+        const array = new FlexArray(Float32Array, 4);
+        array.push(2, 3);
+        const original = array.data;
+        expect(array.reserve(2)).toBe(original);
+        const grown = array.reserve(3);
+        expect(grown).not.toBe(original);
+        expect(grown).toBe(array.data);
+        expect(array.length).toBe(2);
+        expect(Array.from(grown.subarray(0, array.length))).toStrictEqual([2, 3]);
+    });
+
     it('does not grow while appends fit the existing capacity', () => {
         const array = new FlexArray(Float32Array, 128);
         const store = array.data;
