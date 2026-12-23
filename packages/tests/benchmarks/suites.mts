@@ -60,6 +60,11 @@ type LineResult = {
 };
 type PlacementReport = LineReport<LineResult & {roadCount: number; anchors: unknown[]; labelsPerTile: number}> & {workload: string};
 type ClippingReport = LineReport<LineResult & {points: number; geometry: unknown}>;
+type TriangulationReport = LineReport<LineResult & {
+    roadCount: number;
+    pointCount: number;
+    geometry: {tile: string; vertices: number; positions: string; normals: string}[];
+}> & {workload: number};
 type BrowserReport = {
     schema: number;
     browser: string;
@@ -162,6 +167,27 @@ export const suites: ReadonlyMap<string, Suite<unknown>> = new Map([
             if (!isDeepStrictEqual(before.results.map(({geometry}) => geometry), after.results.map(({geometry}) => geometry))) {
                 throw new Error('Line clipping geometry changed');
             }
+        }
+    })],
+    ['line-triangulation', defineSuite<TriangulationReport>({
+        description: 'CPU triangulation of planar and elevated roads with projected tile inputs',
+        supportsProfiling: false,
+        timings: lineTimings,
+        print({results}) {
+            for (const {kind, roadCount, pointCount, tileCount, geometry, medianUsPerTile} of results) {
+                const trianglesPerTile = geometry.reduce((sum, {vertices}) => sum + vertices, 0) / (3 * tileCount);
+                console.info(`${kind} (${roadCount} roads, ${pointCount} points, ${tileCount} tile(s)): ${
+                    medianUsPerTile.toFixed(2)} us/tile, ${trianglesPerTile} triangles/tile`);
+            }
+        },
+        check(before, after) {
+            const workload = ({results}: TriangulationReport) => results.map(({kind, roadCount, pointCount, tileCount, tilesPerSample, samplesUsPerTile}) =>
+                [kind, roadCount, pointCount, tileCount, tilesPerSample, samplesUsPerTile.length]);
+            if (before.workload !== after.workload || !isDeepStrictEqual(workload(before), workload(after))) {
+                throw new Error('Line triangulation workload changed');
+            }
+            const changed = after.results.filter(({geometry}, i) => !isDeepStrictEqual(geometry, before.results[i].geometry));
+            if (changed.length) throw new Error(`Line triangulation geometry changed: ${changed.map(({kind}) => kind).join(', ')}`);
         }
     })],
     ['buffers', defineSuite<BufferReport>({

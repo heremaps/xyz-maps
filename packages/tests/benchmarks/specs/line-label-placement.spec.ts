@@ -18,11 +18,12 @@
  */
 import {expect, it} from 'vitest';
 import {commands} from 'vitest/browser';
-import {LocalProvider, Tile, TileLayer, type GeoJSONCoordinate} from '@here/xyz-maps-core';
+import {LocalProvider, TileLayer, type GeoJSONCoordinate, type Tile} from '@here/xyz-maps-core';
 import {Layer, Layers} from '../../../display/src/displays/Layers';
 import {LineFactory} from '../../../display/src/displays/webgl/buffer/factory/LineFactory';
 import {CollisionHandler} from '../../../display/src/displays/webgl/collision/CollisionHandler';
 import {GraphicsDevice} from '../../../display/src/displays/webgl/device/GraphicsDevice';
+import {connectedStreets, mixedStreets, streetPoint, streetTiles} from './streetFixtures';
 
 declare const __XYZ_BENCH_WARMUP__: number;
 
@@ -37,9 +38,9 @@ it('measures straight label placement on roads', async () => {
     const factory = new LineFactory(device);
     const layer = new Layer(new TileLayer({provider: new LocalProvider()}), new Layers());
     layer.tileSize = TILE_SIZE;
-    const tiles = Array.from({length: 64}, (_, x) => new Tile('12000000' + x.toString(2).padStart(6, '0'), 'vector', false));
-    const [west, south, east, north] = tiles[0].bounds;
-    const cityPoint = (x: number, y: number): GeoJSONCoordinate => [west + x * (east - west), south + y * (north - south)];
+    const tiles = streetTiles(64);
+    const [west, south, , north] = tiles[0].bounds;
+    const cityPoint = streetPoint(tiles[0]);
     const short = [cityPoint(0.15, 0.5), cityPoint(0.85, 0.55)];
     const grid = Array.from({length: 12}, (_, i) => {
         const t = (i + 1) / 13;
@@ -48,44 +49,7 @@ it('measures straight label placement on roads', async () => {
             [cityPoint(t, 0.05), cityPoint(t, 0.95)]
         ];
     }).flat();
-    const mixed = Array.from({length: 48}, (_, i) => {
-        const x = 0.06 + (i % 6) * 0.14;
-        const y = 0.07 + Math.floor(i / 6) * 0.115;
-        const span = [0.07, 0.16, 0.23][i % 3];
-        const direction = i % 2 ? -1 : 1;
-        const points = [2, 5, 9][Math.floor(i / 3) % 3];
-        const coordinates = Array.from({length: points}, (_, j) => {
-            const t = j / (points - 1);
-            return cityPoint(x + span * t, y + direction * (0.025 * t + 0.04 * Math.sin(Math.PI * t)));
-        });
-        return {coordinates, width: [56, 96, 144, 176][i % 4]};
-    });
     const networkTiles = tiles.slice(0, 4);
-    const highwayY = (x: number) => 0.53 + 0.10 * Math.sin(x * Math.PI / 2);
-    const network = [
-        {width: 144, coordinates: Array.from({length: 21}, (_, i) => {
-            const x = i / 5;
-            return cityPoint(x, highwayY(x));
-        })},
-        {width: 112, coordinates: Array.from({length: 17}, (_, i) => {
-            const x = i / 4;
-            return cityPoint(x, 0.22 + 0.04 * Math.sin(x * Math.PI));
-        })},
-        ...Array.from({length: 12}, (_, i) => {
-            const x = 0.16 + i / 3;
-            const junction = highwayY(x);
-            return [
-                {width: [64, 96, 128][i % 3], coordinates: [
-                    cityPoint(x - 0.06, 0.08), cityPoint(x, 0.22 + 0.04 * Math.sin(x * Math.PI)),
-                    cityPoint(x, junction), cityPoint(x + 0.08, 0.78), cityPoint(x + 0.1, 0.93)
-                ]},
-                {width: 80, coordinates: [
-                    cityPoint(x, junction), cityPoint(x + 0.035, junction + 0.035),
-                    cityPoint(x + 0.055, junction + 0.02)
-                ]}
-            ];
-        }).flat()
-    ];
     // Measure eight of the 48 tiles the long roads span to stress placement when only a small fraction is visible.
     const denseStart = 20;
     const denseTiles = tiles.slice(denseStart, denseStart + 8);
@@ -117,8 +81,8 @@ it('measures straight label placement on roads', async () => {
     const cases = [
         {kind: 'short', tiles: singleTile, roads: [withDefaultWidth(short)], tilesPerSample: 8192},
         {kind: 'street-grid', tiles: singleTile, roads: grid.map(withDefaultWidth)},
-        {kind: 'mixed-streets', tiles: singleTile, roads: mixed},
-        {kind: 'connected-streets', tiles: networkTiles, roads: network},
+        {kind: 'mixed-streets', tiles: singleTile, roads: mixedStreets(cityPoint)},
+        {kind: 'connected-streets', tiles: networkTiles, roads: connectedStreets(cityPoint)},
         {kind: 'connected-streets-dense', tiles: denseTiles, roads: denseNetwork, tilesPerSample: 128},
         {kind: 'long-unclipped', tiles, roads: [withDefaultWidth(long)]}
     ];
