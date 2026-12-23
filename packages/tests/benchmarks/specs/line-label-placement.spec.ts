@@ -60,6 +60,52 @@ it('measures straight label placement on roads', async () => {
         });
         return {coordinates, width: [56, 96, 144, 176][i % 4]};
     });
+    const networkTiles = tiles.slice(0, 4);
+    const highwayY = (x: number) => 0.53 + 0.10 * Math.sin(x * Math.PI / 2);
+    const network = [
+        {width: 144, coordinates: Array.from({length: 21}, (_, i) => {
+            const x = i / 5;
+            return cityPoint(x, highwayY(x));
+        })},
+        {width: 112, coordinates: Array.from({length: 17}, (_, i) => {
+            const x = i / 4;
+            return cityPoint(x, 0.22 + 0.04 * Math.sin(x * Math.PI));
+        })},
+        ...Array.from({length: 12}, (_, i) => {
+            const x = 0.16 + i / 3;
+            const junction = highwayY(x);
+            return [
+                {width: [64, 96, 128][i % 3], coordinates: [
+                    cityPoint(x - 0.06, 0.08), cityPoint(x, 0.22 + 0.04 * Math.sin(x * Math.PI)),
+                    cityPoint(x, junction), cityPoint(x + 0.08, 0.78), cityPoint(x + 0.1, 0.93)
+                ]},
+                {width: 80, coordinates: [
+                    cityPoint(x, junction), cityPoint(x + 0.035, junction + 0.035),
+                    cityPoint(x + 0.055, junction + 0.02)
+                ]}
+            ];
+        }).flat()
+    ];
+    // Measure eight of the 48 tiles the long roads span to stress placement when only a small fraction is visible.
+    const denseStart = 20;
+    const denseTiles = tiles.slice(denseStart, denseStart + 8);
+    const denseNetwork = [
+        ...Array.from({length: 24}, (_, row) => ({
+            width: [64, 88, 112, 144][row % 4],
+            coordinates: Array.from({length: 577}, (_, i) => {
+                const x = i / 12;
+                const y = 0.10 + row * 0.034 + 0.045 * Math.sin(x * 1.2) + 0.018 * Math.sin(x * 2.8 + row * 0.24);
+                return cityPoint(x, y);
+            })
+        })),
+        ...Array.from({length: 17}, (_, i) => {
+            const x = denseStart + 0.2 + i * 0.47;
+            const bend = i % 2 ? 0.12 : -0.12;
+            return {width: [72, 96, 128][i % 3], coordinates: [
+                cityPoint(x, 0.03), cityPoint(x + bend, 0.34), cityPoint(x + bend * 0.75, 0.69), cityPoint(x, 0.97)
+            ]};
+        })
+    ];
     const farEast = tiles[tiles.length - 1].bounds[2];
     const long = Array.from({length: 128}, (_, i): GeoJSONCoordinate => [
         west + (farEast - west) * (i + 0.25) / 128,
@@ -72,6 +118,8 @@ it('measures straight label placement on roads', async () => {
         {kind: 'short', tiles: singleTile, roads: [withDefaultWidth(short)], tilesPerSample: 8192},
         {kind: 'street-grid', tiles: singleTile, roads: grid.map(withDefaultWidth)},
         {kind: 'mixed-streets', tiles: singleTile, roads: mixed},
+        {kind: 'connected-streets', tiles: networkTiles, roads: network},
+        {kind: 'connected-streets-dense', tiles: denseTiles, roads: denseNetwork, tilesPerSample: 128},
         {kind: 'long-unclipped', tiles, roads: [withDefaultWidth(long)]}
     ];
     const results = cases.map(({kind, tiles, roads, tilesPerSample = TILES_PER_SAMPLE}) => {
@@ -112,6 +160,6 @@ it('measures straight label placement on roads', async () => {
             anchors, labelsPerTile: anchors.length / tiles.length, samplesUsPerTile, medianUsPerTile};
     });
     await commands.writeBufferBenchmark(JSON.stringify({
-        workload: 'straight-placement-2', browser: navigator.userAgent, warmupBatches: __XYZ_BENCH_WARMUP__, results
+        workload: 'straight-placement-4', browser: navigator.userAgent, warmupBatches: __XYZ_BENCH_WARMUP__, results
     }));
 });
