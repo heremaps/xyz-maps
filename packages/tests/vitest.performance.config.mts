@@ -22,15 +22,17 @@ import {arch, platform} from 'node:os';
 import type {CDPSession} from 'playwright';
 import path from 'node:path';
 import {defineConfig} from 'vitest/config';
+import {suites} from './benchmarks/suites.mts';
 import {project} from './vitest/projects.mts';
 import {root, xyzShaderSources} from './vitest/plugins.mts';
 
 const base = project('display', 'test');
 const suite = process.env.XYZ_BENCH_SUITE || 'buffers';
-if (!['buffers', 'runtime', 'line-clipping', 'line-label-placement'].includes(suite)) throw new Error(`Unknown XYZ_BENCH_SUITE: ${suite}`);
-const output = process.env.XYZ_BENCH_OUTPUT || `dist/performance/${suite === 'runtime' ? 'buffers' : suite}.json`;
-if (suite === 'runtime' && !['chrome', 'chromium'].includes(process.env.XYZ_BROWSER || 'chrome')) {
-    throw new Error('XYZ_BENCH_SUITE=runtime requires Chromium CDP for heap measurements');
+const benchmark = suites.get(suite);
+if (!benchmark) throw new Error(`Unknown XYZ_BENCH_SUITE: ${suite}`);
+const output = process.env.XYZ_BENCH_OUTPUT || `dist/performance/${benchmark.outputFile ?? `${suite}.json`}`;
+if (benchmark.requiresChromium && !['chrome', 'chromium'].includes(process.env.XYZ_BROWSER || 'chrome')) {
+    throw new Error(`XYZ_BENCH_SUITE=${suite} requires Chromium CDP for heap measurements`);
 }
 const scenario = process.env.XYZ_BENCH_SCENARIO || 'all';
 if (!['all', 'legacy', 'matrices', 'rectangle-style-matrix', 'line-style-matrix', 'polygon-style-matrix', 'extrude-style-matrix',
@@ -43,7 +45,7 @@ if (!['all', 'legacy', 'matrices', 'rectangle-style-matrix', 'line-style-matrix'
 const warmupBatches = Number(process.env.XYZ_BENCH_WARMUP || 4);
 if (!Number.isInteger(warmupBatches) || warmupBatches < 0) throw new Error('XYZ_BENCH_WARMUP must be a nonnegative integer');
 const profiling = process.env.XYZ_BENCH_PROFILE === '1';
-if (suite === 'runtime' && profiling) throw new Error('Runtime timings must not include construction profiling');
+if (benchmark.supportsProfiling === false && profiling) throw new Error(`${suite} timings must not include construction profiling`);
 if (profiling && !['chrome', 'chromium'].includes(process.env.XYZ_BROWSER || 'chrome')) {
     throw new Error('XYZ_BENCH_PROFILE requires Chromium CDP');
 }
@@ -57,7 +59,7 @@ export default defineConfig({
         resolve: {
             ...base.resolve,
             alias: [
-                {find: '../../display/src', replacement: path.resolve(sourceRoot)},
+                {find: '../../../display/src', replacement: path.resolve(sourceRoot)},
                 {find: 'gl-matrix', replacement: path.resolve(root, '../display/node_modules/gl-matrix')},
                 ...(Array.isArray(base.resolve!.alias) ? base.resolve!.alias
                     : Object.entries(base.resolve!.alias || {}).map(([find, replacement]) => ({find, replacement})))
@@ -74,7 +76,7 @@ export default defineConfig({
     test: {
         ...base.test,
         name: 'buffer-performance',
-        include: [`benchmarks/${suite}.spec.ts`],
+        include: [`benchmarks/specs/${suite}.spec.ts`],
         setupFiles: [],
         maxWorkers: 1,
         fileParallelism: false,
@@ -151,27 +153,7 @@ export default defineConfig({
                     const file = path.resolve(output);
                     mkdirSync(path.dirname(file), {recursive: true});
                     writeFileSync(file, JSON.stringify(report, null, 2) + '\n');
-                    if (suite === 'line-clipping') {
-                        for (const {kind, points, tileCount, medianUsPerTile} of report.results) {
-                            console.info(`${kind} (${points} points, ${tileCount} tiles): ${medianUsPerTile.toFixed(2)} us/tile (outline + inline)`);
-                        }
-                    } else if (suite === 'line-label-placement') {
-                        for (const {kind, tileCount, anchors, labelsPerTile, medianUsPerTile} of report.results) {
-                            console.info(`${kind}: ${medianUsPerTile.toFixed(2)} us/tile, ${labelsPerTile.toFixed(2)} labels/tile (${anchors.length} labels across ${tileCount} tile(s))`);
-                        }
-                    } else if (suite === 'runtime') {
-                        console.info('Runtime measurements include actual GL calls and GPU-completed wall time; see JSON for samples and retained heap.');
-                    } else {
-                        console.info('Scenario | features | batches | buffers | draw groups | buffers by type | batches by type | draw groups by type | zIndex (batches/buffers/draws)');
-                        for (const result of report.results) {
-                            const {grouping} = result;
-                            console.info(`${result.kind} | ${result.count} | ${grouping.batches} | ${grouping.buffers} | ${
-                                grouping.drawGroups} | ${JSON.stringify(grouping.buffersByType)} | ${
-                                JSON.stringify(grouping.batchesByType)} | ${JSON.stringify(grouping.drawGroupsByType)} | ${
-                                Object.entries<{batches: number; buffers: number; drawGroups: number}>(grouping.byZIndex).map(([zIndex, partition]) =>
-                                    `${zIndex}:${partition.batches}/${partition.buffers}/${partition.drawGroups}`).join(',')}`);
-                        }
-                    }
+                    benchmark.print(report);
                     console.info(`Buffer benchmark report: ${file}`);
                 }
             }

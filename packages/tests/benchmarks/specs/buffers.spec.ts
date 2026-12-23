@@ -20,20 +20,20 @@ import {expect, it} from 'vitest';
 import {commands} from 'vitest/browser';
 import {LocalProvider, Tile, TileLayer, ModelData, ModelStyle, GeoJSONFeature} from '@here/xyz-maps-core';
 import {Expression} from '@here/xyz-maps-common';
-import {Style, StyleGroup} from '../../display/src/displays/styleTools';
-import {Layer, Layers} from '../../display/src/displays/Layers';
-import {FeatureBufferBuilder} from '../../display/src/displays/webgl/buffer/factory/FeatureBufferBuilder';
-import type {BatchesByZIndex} from '../../display/src/displays/webgl/buffer/factory/BufferBatch';
-import {FeatureBufferBuildTask} from '../../display/src/displays/webgl/buffer/factory/FeatureBufferBuildTask';
-import {GeometryBuffer, ElementsDrawCmd, Uniform, DynamicUniform} from '../../display/src/displays/webgl/buffer/GeometryBuffer';
-import {Attribute} from '../../display/src/displays/webgl/buffer/Attribute';
-import {GLRender} from '../../display/src/displays/webgl/GLRender';
-import {HeightMapTileCache} from '../../display/src/displays/webgl/HeightMapTileCache';
-import {CollisionHandler} from '../../display/src/displays/webgl/collision/CollisionHandler';
-import {Texture} from '../../display/src/displays/webgl/Texture';
+import {Style, StyleGroup} from '../../../display/src/displays/styleTools';
+import {Layer, Layers} from '../../../display/src/displays/Layers';
+import {FeatureBufferBuilder} from '../../../display/src/displays/webgl/buffer/factory/FeatureBufferBuilder';
+import type {BatchesByZIndex} from '../../../display/src/displays/webgl/buffer/factory/BufferBatch';
+import {FeatureBufferBuildTask} from '../../../display/src/displays/webgl/buffer/factory/FeatureBufferBuildTask';
+import {GeometryBuffer, ElementsDrawCmd, Uniform, DynamicUniform} from '../../../display/src/displays/webgl/buffer/GeometryBuffer';
+import {Attribute} from '../../../display/src/displays/webgl/buffer/Attribute';
+import {GLRender} from '../../../display/src/displays/webgl/GLRender';
+import {HeightMapTileCache} from '../../../display/src/displays/webgl/HeightMapTileCache';
+import {CollisionHandler} from '../../../display/src/displays/webgl/collision/CollisionHandler';
+import {Texture} from '../../../display/src/displays/webgl/Texture';
 import {STYLE_MATRICES, FixtureStyle, StyleMatrixScenario, getStyleMatrix, isStyleMatrixScenario} from './styleMatrices';
-import {getBenchmarkBackend} from './commands';
-import type {ProfileMetrics, ProfileResult} from './commands';
+import {getBenchmarkBackend} from '../commands';
+import type {ProfileMetrics, ProfileResult} from '../commands';
 
 // Measures warm-resource CPU construction: task creation, style processing, geometry
 // and finalization. Release is timed separately; fixtures, scheduler waits, output

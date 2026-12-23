@@ -18,6 +18,7 @@
  */
 import {readFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
+import type {BufferAttribute, BufferReport, BufferSignature} from './suites.mts';
 
 // For intentional changes only: --allow-key-format-change ignores raw batch keys;
 // --allow-model-geometry-sharing allows descriptor changes and nonincreasing backing
@@ -26,26 +27,26 @@ const args = process.argv.slice(2);
 const allowKeyFormatChange = args.includes('--allow-key-format-change');
 const allowModelGeometrySharing = args.includes('--allow-model-geometry-sharing');
 const files = args.filter((arg) => !['--allow-key-format-change', '--allow-model-geometry-sharing'].includes(arg));
-if (files.length !== 2) throw new Error('Usage: node benchmarks/compare.mjs baseline.json candidate.json [--allow-key-format-change] [--allow-model-geometry-sharing]');
-const [baseline, candidate] = files.map((file) => JSON.parse(readFileSync(file, 'utf8')));
+if (files.length !== 2) throw new Error('Usage: node benchmarks/compare.mts baseline.json candidate.json [--allow-key-format-change] [--allow-model-geometry-sharing]');
+const [baseline, candidate] = files.map((file): BufferReport => JSON.parse(readFileSync(file, 'utf8')));
 if (!!baseline.profiling !== !!candidate.profiling) throw new Error('Do not compare profiled timings with normal benchmark timings');
 if (!isDeepStrictEqual(baseline.backend, candidate.backend)) throw new Error('Incompatible benchmark metadata: backend');
-for (const key of ['schema', 'workload', 'browser', 'platform', 'arch', 'softwareRendering', 'samples', 'warmupBatches', 'buildsPerBatch']) {
+for (const key of ['schema', 'workload', 'browser', 'platform', 'arch', 'softwareRendering', 'samples', 'warmupBatches', 'buildsPerBatch'] as const) {
     if (baseline[key] !== candidate[key]) throw new Error(`Incompatible benchmark metadata: ${key}`);
 }
 if (baseline.results.length !== candidate.results.length) throw new Error('Scenario count changed');
-const percentile = (values, p) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) * p)];
-const outputSignature = (signature) => {
-    let result = signature;
+const percentile = (values: number[], p: number) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) * p)];
+const outputSignature = (signature: BufferSignature) => {
+    let result: Omit<BufferSignature, 'batches'> & {batches?: {keys: [string, number][] | number[]}[]} = signature;
     if (allowKeyFormatChange && signature?.batches) {
         result = {...result, batches: signature.batches.map((batch) => ({
             ...batch, keys: batch.keys.map(([, index]) => index)
         }))};
     }
     if (allowModelGeometrySharing) {
-        const descriptors = new Map();
+        const descriptors = new Map<number, number>();
         const geometryNames = new Set(['a_position', 'a_normal', 'a_tangent', 'a_uv', 'a_color']);
-        const attributes = (values, baseModel = false) => values?.map((attribute) => {
+        const attributes = (values: BufferAttribute[] | undefined, baseModel = false) => values?.map((attribute) => {
             if (attribute.descriptor === undefined) return attribute;
             const {descriptor, ...content} = attribute;
             if (baseModel && geometryNames.has(attribute.name) && !attribute.instanced) return content;
@@ -92,7 +93,7 @@ if (baseline.results[0]?.grouping) {
 console.log('Scenario | baseline median ms | candidate median ms | delta | baseline p10..p90 | candidate p10..p90');
 baseline.results.forEach((before, index) => {
     const after = candidate.results[index];
-    for (const phase of ['total', 'build', 'finalize', 'release']) {
+    for (const phase of ['total', 'build', 'finalize', 'release'] as const) {
         const a = before.samples.map((sample) => sample[phase]);
         const b = after.samples.map((sample) => sample[phase]);
         const oldMedian = percentile(a, 0.5);

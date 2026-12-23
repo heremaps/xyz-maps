@@ -19,15 +19,15 @@
 import {expect, it, vi} from 'vitest';
 import {commands} from 'vitest/browser';
 import {LocalProvider, ModelData, ModelStyle, CircleStyle, PolygonStyle, TileLayer} from '@here/xyz-maps-core';
-import {Map as MapView} from '../../display/src/Map';
-import WebglDisplay from '../../display/src/displays/webgl/Display';
-import {GLRender} from '../../display/src/displays/webgl/GLRender';
-import {FeatureBufferBuilder} from '../../display/src/displays/webgl/buffer/factory/FeatureBufferBuilder';
-import {HeightMapTileCache} from '../../display/src/displays/webgl/HeightMapTileCache';
-import {RenderTile} from '../../display/src/displays/webgl/RenderTile';
-import {waitForViewportReady} from '../src/synchronization/viewport';
-import {getBenchmarkBackend} from './commands';
-import type {HeapUsage} from './commands';
+import {Map as MapView} from '../../../display/src/Map';
+import WebglDisplay from '../../../display/src/displays/webgl/Display';
+import {GLRender} from '../../../display/src/displays/webgl/GLRender';
+import {FeatureBufferBuilder} from '../../../display/src/displays/webgl/buffer/factory/FeatureBufferBuilder';
+import {HeightMapTileCache} from '../../../display/src/displays/webgl/HeightMapTileCache';
+import {RenderTile} from '../../../display/src/displays/webgl/RenderTile';
+import {waitForViewportReady} from '../../src/synchronization/viewport';
+import {getBenchmarkBackend} from '../commands';
+import type {HeapUsage} from '../commands';
 
 // Measures builder startup, process-wide retained V8 heap, and real viewport frames.
 // The gl.finish() measurement includes CPU submission and synchronization, not isolated

@@ -19,10 +19,10 @@
 import {expect, it} from 'vitest';
 import {commands} from 'vitest/browser';
 import {LocalProvider, Tile, TileLayer, type GeoJSONCoordinate} from '@here/xyz-maps-core';
-import {Layer, Layers} from '../../display/src/displays/Layers';
-import {LineFactory} from '../../display/src/displays/webgl/buffer/factory/LineFactory';
-import {CollisionHandler} from '../../display/src/displays/webgl/collision/CollisionHandler';
-import {GraphicsDevice} from '../../display/src/displays/webgl/device/GraphicsDevice';
+import {Layer, Layers} from '../../../display/src/displays/Layers';
+import {LineFactory} from '../../../display/src/displays/webgl/buffer/factory/LineFactory';
+import {CollisionHandler} from '../../../display/src/displays/webgl/collision/CollisionHandler';
+import {GraphicsDevice} from '../../../display/src/displays/webgl/device/GraphicsDevice';
 
 declare const __XYZ_BENCH_WARMUP__: number;
 

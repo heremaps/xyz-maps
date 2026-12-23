@@ -19,11 +19,11 @@
 import {expect, it} from 'vitest';
 import {commands} from 'vitest/browser';
 import {Tile, type GeoJSONCoordinate} from '@here/xyz-maps-core';
-import type {BufferBatch} from '../../display/src/displays/webgl/buffer/factory/BufferBatch';
-import {LineFactory} from '../../display/src/displays/webgl/buffer/factory/LineFactory';
-import type {FlexAttribute} from '../../display/src/displays/webgl/buffer/GeometryBuffer';
-import {LineBuffer} from '../../display/src/displays/webgl/buffer/types/LineBuffer';
-import {GraphicsDevice} from '../../display/src/displays/webgl/device/GraphicsDevice';
+import type {BufferBatch} from '../../../display/src/displays/webgl/buffer/factory/BufferBatch';
+import {LineFactory} from '../../../display/src/displays/webgl/buffer/factory/LineFactory';
+import type {FlexAttribute} from '../../../display/src/displays/webgl/buffer/GeometryBuffer';
+import {LineBuffer} from '../../../display/src/displays/webgl/buffer/types/LineBuffer';
+import {GraphicsDevice} from '../../../display/src/displays/webgl/device/GraphicsDevice';
 
 // Times outline and inline construction from the same complete line in each tile,
 // reusing buffer capacity. Geometry snapshots, finalization and rendering are untimed.

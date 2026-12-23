@@ -19,6 +19,10 @@ Use `--profile <name>` to select a local profile (default: `local`). Baseline JS
 live under `packages/tests/.bench/baselines/<profile>/`; the latest run reports go under
 `packages/tests/dist/performance/runs/<profile>/`.
 
+To add a suite, put `<name>.spec.ts` in `specs/` and register it once in
+`suites.mts`. The CLI and Vitest use the same registry. Node runs the `.mts`
+tooling directly; `pnpm typecheck` checks its types.
+
 ## Comparable runs
 
 Compare reports on the same machine, browser, rendering backend, and workload settings.

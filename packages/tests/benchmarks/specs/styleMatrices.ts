@@ -1,5 +1,5 @@
 import type {ModelStyle, HeatmapStyle} from '@here/xyz-maps-core';
-import type {Style} from '../../display/src/displays/styleTools';
+import type {Style} from '../../../display/src/displays/styleTools';
 
 export interface FixtureStyle extends Style {
     depthTest?: boolean;

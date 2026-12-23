@@ -21,56 +21,9 @@ import {copyFileSync, constants, existsSync, mkdirSync, readFileSync} from 'node
 import {resolve} from 'node:path';
 import {isDeepStrictEqual, parseArgs, styleText} from 'node:util';
 import {fileURLToPath} from 'node:url';
+import {suites} from './suites.mts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const median = (values) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)];
-const suites = new Map([
-    ['line-label-placement', {
-        description: 'Straight line label placement with tile-space collisions',
-        timings: ({results}) => results.map(({kind, medianUsPerTile}) => [kind, medianUsPerTile, 'us/tile']),
-        check(before, after) {
-            const workload = ({results}) => results.map(({kind, roadCount, tileCount, tilesPerSample, samplesUsPerTile}) =>
-                [kind, roadCount, tileCount, tilesPerSample, samplesUsPerTile.length]);
-            if (before.workload !== after.workload || !isDeepStrictEqual(workload(before), workload(after))) {
-                throw new Error('Line label placement workload changed');
-            }
-            const changed = [];
-            for (const [i, {kind, anchors, tileCount, labelsPerTile}] of after.results.entries()) {
-                const {anchors: previous} = before.results[i];
-                console.log(`${kind}: ${(previous.length / tileCount).toFixed(2)} -> ${labelsPerTile.toFixed(2)} labels/tile`);
-                if (!isDeepStrictEqual(previous, anchors)) changed.push(kind);
-            }
-            if (changed.length) throw new Error(`Line label anchors changed: ${changed.join(', ')}`);
-        }
-    }],
-    ['line-clipping', {
-        description: 'Outline and inline construction on unclipped roads',
-        timings: ({results}) => results.map(({kind, medianUsPerTile}) => [kind, medianUsPerTile, 'us/tile']),
-        check(before, after) {
-            const workload = ({results}) => results.map(({kind, points, tileCount, tilesPerSample, samplesUsPerTile}) =>
-                [kind, points, tileCount, tilesPerSample, samplesUsPerTile.length]);
-            if (!isDeepStrictEqual(workload(before), workload(after))) throw new Error('Line clipping workload changed');
-            if (!isDeepStrictEqual(before.results.map(({geometry}) => geometry), after.results.map(({geometry}) => geometry))) {
-                throw new Error('Line clipping geometry changed');
-            }
-        }
-    }],
-    ['buffers', {
-        description: 'Feature geometry buffer construction and finalization',
-        comparator: 'compare.mjs',
-        timings: ({results}) => results.map(({kind, count, samples}) =>
-            [`${kind}/${count}`, median(samples.map(({total}) => total)), 'ms/build'])
-    }],
-    ['runtime', {
-        description: 'Builder startup, retained heap and actual rendering',
-        comparator: 'compare-runtime.mjs',
-        timings: ({startup, results}) => [
-            ['builder startup', median(startup.samples), 'ms'],
-            ...results.flatMap(({kind, samples}) => ['submit', 'completed'].map((phase) =>
-                [`${kind}/${phase}`, median(samples.map((sample) => sample[phase])), 'ms/frame']))
-        ]
-    }]
-]);
 
 const usage = `Usage: pnpm bench list
        pnpm bench baseline [suite] [--profile <name>] [--replace]
@@ -93,7 +46,7 @@ if (values.help || !action) {
     if (extra || !['baseline', 'compare'].includes(action) ||
         (selected && !suites.has(selected)) || !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(values.profile) ||
         (values.replace && action !== 'baseline') ||
-        (failOver !== undefined && (action !== 'compare' || !values['fail-over'].trim() || !Number.isFinite(failOver) || failOver < 0))) {
+        (failOver !== undefined && (action !== 'compare' || !values['fail-over']?.trim() || !Number.isFinite(failOver) || failOver < 0))) {
         console.error(usage);
         process.exitCode = 1;
     } else {
@@ -101,13 +54,13 @@ if (values.help || !action) {
     }
 }
 
-function run(failOver) {
+function run(failOver: number | undefined) {
     const baselineDir = resolve(root, '.bench/baselines', values.profile);
     const candidateDir = resolve(root, 'dist/performance/runs', values.profile);
-    const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
+    const read = (file: string): Record<string, unknown> => JSON.parse(readFileSync(file, 'utf8'));
     const summary = [];
-    for (const name of selected ? [selected] : suites.keys()) {
-        const suite = suites.get(name);
+    for (const [name, suite] of suites) {
+        if (selected && name !== selected) continue;
         const baseline = resolve(baselineDir, `${name}.json`);
         const candidate = resolve(candidateDir, `${name}.json`);
         console.log(`\n--- ${name} (${values.profile}) ---`);
@@ -147,7 +100,7 @@ function run(failOver) {
             const regressions = [];
             for (const [label, value, unit] of timings) {
                 const old = previous.get(label);
-                const delta = old > 0 ? 100 * (value - old) / old : undefined;
+                const delta = old !== undefined && old > 0 ? 100 * (value - old) / old : undefined;
                 let change = 'no comparable timing';
                 if (delta !== undefined) {
                     const trend = delta <= -2 ? 'faster' : delta >= 2 ? 'slower' : 'within 2%';
@@ -157,15 +110,11 @@ function run(failOver) {
                 }
                 console.log(`${label}: ${old?.toFixed(3) ?? '-'} -> ${value.toFixed(3)} ${unit} (${change})`);
             }
-            if (suite.comparator) {
-                execFileSync(process.execPath, [resolve(root, 'benchmarks', suite.comparator), baseline, candidate], {stdio: ['ignore', 'pipe', 'inherit']});
-            } else {
-                suite.check(before, after);
-            }
+            suite.check(before, after, {baselineFile: baseline, candidateFile: candidate});
             if (regressions.length) throw new Error(`More than ${failOver}% slower: ${regressions.join(', ')}`);
             summary.push(`${name}: compared, output unchanged`);
         } catch (error) {
-            console.error(`${name}: ${error.message}`);
+            console.error(`${name}: ${error instanceof Error ? error.message : String(error)}`);
             summary.push(`${name}: failed`);
             process.exitCode = 1;
         }

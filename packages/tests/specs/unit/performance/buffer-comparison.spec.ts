@@ -23,7 +23,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
-const comparator = fileURLToPath(new URL('../../../benchmarks/compare.mjs', import.meta.url));
+const comparator = fileURLToPath(new URL('../../../benchmarks/compare.mts', import.meta.url));
 
 function report() {
     const byZIndex: Record<string, {batches: number; buffers: number; drawGroups: number}> = {
@@ -185,7 +185,7 @@ describe('Buffer benchmark comparison', () => {
         expect(result.stdout).toBe('');
     });
 
-    const runtimeComparator = fileURLToPath(new URL('../../../benchmarks/compare-runtime.mjs', import.meta.url));
+    const runtimeComparator = fileURLToPath(new URL('../../../benchmarks/compare-runtime.mts', import.meta.url));
     const runtimeReport = () => ({
         schema: 1, workload: 'runtime-1', browser: 'chrome', backend: {renderer: 'Metal', vendor: 'Apple', version: 'WebGL2'},
         width: 256, height: 256, platform: 'darwin', arch: 'arm64', softwareRendering: false,
