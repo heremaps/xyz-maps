@@ -27,8 +27,8 @@ import {root, xyzShaderSources} from './vitest/plugins.mts';
 
 const base = project('display', 'test');
 const suite = process.env.XYZ_BENCH_SUITE || 'buffers';
-if (!['buffers', 'runtime', 'line-clipping'].includes(suite)) throw new Error(`Unknown XYZ_BENCH_SUITE: ${suite}`);
-const output = process.env.XYZ_BENCH_OUTPUT || `dist/performance/${suite === 'line-clipping' ? suite : 'buffers'}.json`;
+if (!['buffers', 'runtime', 'line-clipping', 'line-label-placement'].includes(suite)) throw new Error(`Unknown XYZ_BENCH_SUITE: ${suite}`);
+const output = process.env.XYZ_BENCH_OUTPUT || `dist/performance/${suite === 'runtime' ? 'buffers' : suite}.json`;
 if (suite === 'runtime' && !['chrome', 'chromium'].includes(process.env.XYZ_BROWSER || 'chrome')) {
     throw new Error('XYZ_BENCH_SUITE=runtime requires Chromium CDP for heap measurements');
 }
@@ -154,6 +154,10 @@ export default defineConfig({
                     if (suite === 'line-clipping') {
                         for (const {kind, points, tileCount, medianUsPerTile} of report.results) {
                             console.info(`${kind} (${points} points, ${tileCount} tiles): ${medianUsPerTile.toFixed(2)} us/tile (outline + inline)`);
+                        }
+                    } else if (suite === 'line-label-placement') {
+                        for (const {kind, tileCount, anchors, labelsPerTile, medianUsPerTile} of report.results) {
+                            console.info(`${kind}: ${medianUsPerTile.toFixed(2)} us/tile, ${labelsPerTile.toFixed(2)} labels/tile (${anchors.length} labels across ${tileCount} tile(s))`);
                         }
                     } else if (suite === 'runtime') {
                         console.info('Runtime measurements include actual GL calls and GPU-completed wall time; see JSON for samples and retained heap.');

@@ -25,6 +25,24 @@ import {fileURLToPath} from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)];
 const suites = new Map([
+    ['line-label-placement', {
+        description: 'Straight line label placement with tile-space collisions',
+        timings: ({results}) => results.map(({kind, medianUsPerTile}) => [kind, medianUsPerTile, 'us/tile']),
+        check(before, after) {
+            const workload = ({results}) => results.map(({kind, roadCount, tileCount, tilesPerSample, samplesUsPerTile}) =>
+                [kind, roadCount, tileCount, tilesPerSample, samplesUsPerTile.length]);
+            if (before.workload !== after.workload || !isDeepStrictEqual(workload(before), workload(after))) {
+                throw new Error('Line label placement workload changed');
+            }
+            const changed = [];
+            for (const [i, {kind, anchors, tileCount, labelsPerTile}] of after.results.entries()) {
+                const {anchors: previous} = before.results[i];
+                console.log(`${kind}: ${(previous.length / tileCount).toFixed(2)} -> ${labelsPerTile.toFixed(2)} labels/tile`);
+                if (!isDeepStrictEqual(previous, anchors)) changed.push(kind);
+            }
+            if (changed.length) throw new Error(`Line label anchors changed: ${changed.join(', ')}`);
+        }
+    }],
     ['line-clipping', {
         description: 'Outline and inline construction on unclipped roads',
         timings: ({results}) => results.map(({kind, medianUsPerTile}) => [kind, medianUsPerTile, 'us/tile']),

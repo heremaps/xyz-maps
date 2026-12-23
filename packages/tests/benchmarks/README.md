@@ -1,4 +1,25 @@
-# Advanced benchmark notes
+# Benchmarks
+
+After building the packages, run from the repository root:
+
+```sh
+pnpm -C packages/tests bench list
+pnpm -C packages/tests bench baseline                       # create all missing baselines
+pnpm -C packages/tests bench baseline <suite> --replace     # replace one baseline
+pnpm -C packages/tests bench compare                        # run all suites
+pnpm -C packages/tests bench compare <suite>                # run one suite
+```
+
+Replace `<suite>` with a name from `bench list`. Omit the suite from `baseline --replace`
+to replace all baselines. `compare` never overwrites a baseline and still runs suites
+without one. Add `--fail-over 10` to fail on slowdowns above 10%; benchmark and output
+comparison errors fail regardless.
+
+Use `--profile <name>` to select a local profile (default: `local`). Baseline JSON files
+live under `packages/tests/.bench/baselines/<profile>/`; the latest run reports go under
+`packages/tests/dist/performance/runs/<profile>/`.
+
+## Comparable runs
 
 Compare reports on the same machine, browser, rendering backend, and workload settings.
 Repeat runs on an idle machine to establish ordinary timing variation. Use the same

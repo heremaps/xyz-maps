@@ -281,24 +281,5 @@ published declaration entry for compatibility with the existing `node` module re
 
 ## Benchmarks
 
-After building the packages, run these commands from the repository root:
-
-```sh
-pnpm -C packages/tests bench list
-pnpm -C packages/tests bench baseline
-pnpm -C packages/tests bench compare
-pnpm -C packages/tests bench compare line-clipping
-```
-
-`compare` without a suite runs all benchmarks, even without baselines. It reports faster
-and slower results; use `--fail-over 10` to fail on slowdowns above 10%. Benchmark and
-output comparison errors fail independently of the timing limit.
-
-`baseline` without a suite creates all missing baselines and keeps existing ones.
-Pass a suite name to capture just that suite.
-Baselines are local JSON reports in `packages/tests/.bench/baselines/<profile>/`.
-The latest run reports stay in `packages/tests/dist/performance/runs/<profile>/`.
-Use `--profile <name>` to select a profile (default: `local`) and `--replace` with `baseline`
-to update the selected baselines deliberately. Compare on the same machine and browser setup. Benchmarks are
-not part of `pnpm test`. See [advanced benchmark notes](benchmarks/README.md) for profiling
-and direct report comparisons.
+Benchmarks run separately from `pnpm test`. See the [benchmark quick start](benchmarks/README.md)
+for commands to capture, replace, and compare local baselines.
