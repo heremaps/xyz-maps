@@ -19,7 +19,7 @@
 
 import {waitForViewportReady} from 'displayUtils';
 import {expectCanvasPixelColor} from 'utils';
-import {TileLayer, LocalProvider} from '@here/xyz-maps-core';
+import {TileLayer, LocalProvider, type TextStyle} from '@here/xyz-maps-core';
 import {Map} from '@here/xyz-maps-display';
 import {describe, beforeAll, afterAll, it} from 'vitest';
 
@@ -446,5 +446,60 @@ describe('Line text style', () => {
             ],
             ['#00ff00', '#00ff00', '#ffffff', '#ffffff']
         );
+    });
+
+    describe('map-aligned line label collisions', () => {
+        const road = (x: number, y: number, rise: number) => ({
+            type: 'Feature' as const,
+            geometry: {
+                type: 'LineString' as const,
+                coordinates: [-100, 100].map((dx, i) => {
+                    const {longitude, latitude} = display.pixelToGeo(x + dx, y + (i ? rise : -rise));
+                    return [longitude, latitude];
+                })
+            }
+        });
+        const label = (fill: string, priority: number): TextStyle => ({
+            type: 'Text',
+            zIndex: 1,
+            text: FULL_BLOCK_CHAR.repeat(3),
+            font: FONT,
+            fill,
+            anchor: 'Line',
+            alignment: 'map',
+            collide: false,
+            priority
+        });
+
+        beforeAll(() => {
+            layer.setStyleGroup(line1, null);
+            layer.setStyleGroup(line2, null);
+        });
+
+        it('keeps both labels on separated diagonal roads', async () => {
+            const first = layer.addFeature(road(400, 274, 100), [label('#0000ff', 0)]);
+            const second = layer.addFeature(road(400, 326, 100), [label('#00ff00', 1)]);
+            try {
+                await expectCanvasPixelColor(mapContainer, [{x: 400, y: 274}, {x: 400, y: 326}], ['#0000ff', '#00ff00']);
+            } finally {
+                layer.removeFeature(first);
+                layer.removeFeature(second);
+            }
+        });
+
+        it('only keeps the higher-priority label when two labels overlap', async () => {
+            const positions = [{x: 365, y: 145}, {x: 430, y: 145}];
+            const lowerStyle = label('#0000ff', 1);
+            const lower = layer.addFeature(road(365, 145, 0), [lowerStyle]);
+            const higher = layer.addFeature(road(430, 145, 0), [label('#00ff00', 0)]);
+            try {
+                await expectCanvasPixelColor(mapContainer, positions, ['#ffffff', '#00ff00']);
+                layer.setStyleGroup(lower, [{...lowerStyle, priority: -1}]);
+                await expectCanvasPixelColor(mapContainer, positions, ['#0000ff', '#ffffff']);
+            } finally {
+                layer.removeFeature(lower);
+                layer.removeFeature(higher);
+            }
+        });
     });
 });

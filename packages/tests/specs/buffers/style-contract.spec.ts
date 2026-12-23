@@ -25,6 +25,9 @@ import {Attribute} from '../../../display/src/displays/webgl/buffer/Attribute';
 import {BufferStyle, BufferColor, GeometryBuffer, RenderUsage} from '../../../display/src/displays/webgl/buffer/GeometryBuffer';
 import {FeatureBufferBuilder} from '../../../display/src/displays/webgl/buffer/factory/FeatureBufferBuilder';
 import {FeatureBufferBuildTask} from '../../../display/src/displays/webgl/buffer/factory/FeatureBufferBuildTask';
+import {LineFactory} from '../../../display/src/displays/webgl/buffer/factory/LineFactory';
+import {CollisionHandler} from '../../../display/src/displays/webgl/collision/CollisionHandler';
+import {GraphicsDevice} from '../../../display/src/displays/webgl/device/GraphicsDevice';
 import {TerrainOcclusionMode, TerrainRenderMode} from '../../../display/src/displays/webgl/buffer/TerrainRenderPolicy';
 import {PointBuffer} from '../../../display/src/displays/webgl/buffer/types/PointBuffer';
 import {BoxBuffer} from '../../../display/src/displays/webgl/buffer/types/BoxBuffer';
@@ -112,6 +115,41 @@ beforeAll(async () => {
     await document.fonts.load('12px monospace');
 });
 afterEach(() => vi.restoreAllMocks());
+
+it('centers a straight label only when the road segment is long enough', () => {
+    const tile = new Tile('12222222222222', 'vector', false);
+    const tileSize = 512;
+    const [west, south, east, north] = tile.bounds;
+    const latitude = (south + north) / 2;
+    const longitude = (west + east) / 2;
+    const labelWidth = 80;
+    const device = new GraphicsDevice(document.createElement('canvas'), {});
+    try {
+        const factory = new LineFactory(device);
+        const layer = new Layer(new TileLayer({provider: new LocalProvider()}), new Layers());
+        layer.tileSize = tileSize;
+        const collisions = new CollisionHandler(null);
+        for (const [segmentLength, fits] of [[160, true], [82, true], [78, false]] as const) {
+            const halfSpan = (east - west) * segmentLength / (2 * tileSize);
+            const anchors: [number, number][] = [];
+            collisions.initTile(tile, layer);
+            factory.initTile();
+            factory.initFeature(tile.z, tileSize);
+            factory.placeAtSegments([[longitude - halfSpan, latitude], [longitude + halfSpan, latitude]],
+                false, tile, tileSize, collisions, 0, 256, 0, 0, labelWidth, 16, true, true, 0, 1,
+                (x, y) => anchors.push([x, y]));
+            collisions.completeTile();
+
+            expect(anchors, `segment length ${segmentLength}`).toHaveLength(fits ? 1 : 0);
+            if (fits) {
+                expect(anchors[0][0]).toBeCloseTo(tile.lon2x(longitude, tileSize));
+                expect(anchors[0][1]).toBeCloseTo(tile.lat2y(latitude, tileSize));
+            }
+        }
+    } finally {
+        device.destroy();
+    }
+});
 
 describe('Buffer-owned geometry keys and shared encoders', () => {
     const gradient = {type: 'LinearGradient' as const, stops: {0: 'blue', 1: 'red'}};
